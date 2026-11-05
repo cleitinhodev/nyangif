@@ -1,0 +1,27 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  scanFolder: (folder, recursive) => ipcRenderer.invoke('library:scan', folder, recursive),
+  setFullscreen: (on) => ipcRenderer.invoke('window:setFullscreen', on),
+  isFullscreen: () => ipcRenderer.invoke('window:isFullscreen'),
+  onFullscreenChange: (cb) => ipcRenderer.on('fullscreen-changed', (_e, v) => cb(v)),
+  savePng: (defaultName, data) => ipcRenderer.invoke('file:savePng', { defaultName, data }),
+  saveAs: (opts) => ipcRenderer.invoke('file:saveAs', opts),
+  pickDir: (title) => ipcRenderer.invoke('file:pickDir', title),
+  writeInDir: (dir, name, data) => ipcRenderer.invoke('file:writeInDir', { dir, name, data }),
+  copyTo: (paths) => ipcRenderer.invoke('file:copyTo', paths),
+  reveal: (p) => ipcRenderer.invoke('file:reveal', p),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  ffmpegAvailable: () => ipcRenderer.invoke('ffmpeg:available'),
+  convertMedia: (opts) => ipcRenderer.invoke('media:convert', opts),
+  hashFiles: (paths) => ipcRenderer.invoke('library:hashes', paths),
+  startDrag: (filePath) => ipcRenderer.send('drag:start', filePath),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  trimMemory: () => ipcRenderer.invoke('mem:trim'),
+  gifUrl: (p) => 'gifapp://f/' + encodeURIComponent(p),
+  onMeta: (cb) => ipcRenderer.on('library:meta', (_e, batch) => cb(batch)),
+  onMenu: (name, cb) => ipcRenderer.on('menu:' + name, (_e, ...args) => cb(...args)),
+});

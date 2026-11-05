@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' gifapp: blob: data:; connect-src gifapp: blob:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NyanGIF</title>
+  <link rel="icon" type="image/png" sizes="16x16" href="../assets/icons/icon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/icons/icon-32.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="../assets/icons/icon-48.png">
+  <link rel="icon" type="image/png" sizes="256x256" href="../assets/icons/icon-256.png">
+  <link rel="apple-touch-icon" href="../assets/icons/icon-128.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="dark">
+  <div class="neon-frame" aria-hidden="true"></div>
+  <section id="home" class="screen">
+    <div class="home-card neon-panel">
+      <img class="logo" src="../assets/icons/icon-128.png" width="96" height="96" alt="NyanGIF">
+      <h1>NyanGIF</h1>
+      <p class="lede" data-i18n="tagline">Escolha uma pasta para montar sua biblioteca. GIFs, WebP animados e APNGs aparecem encaixados em um mosaico, animados apenas enquanto estão visíveis.</p>
+      <div class="home-actions">
+        <button type="button" id="btnSelect" class="primary" data-i18n="selectFolder">Selecionar pasta</button>
+        <label class="chk"><input type="checkbox" id="homeRecursive"><span data-i18n="includeSubfolders">Incluir subpastas</span></label>
+      </div>
+      <div id="lastBox" class="last-box hidden">
+        <button type="button" id="btnReopen" data-i18n="reopenLast">Reabrir última pasta</button>
+        <p id="lastPath" class="muted"></p>
+      </div>
+      <div id="recentList" class="recent-list"></div>
+      <p id="homeError" class="error hidden"></p>
+      <div id="dropHint" class="drop-hint hidden" data-i18n="dropFolder">Solte a pasta aqui</div>
+      <p class="hint" data-i18n="hint">Dica: você também pode arrastar uma pasta para esta janela.</p>
+      <div class="home-foot">
+        <label class="field-inline"><span data-i18n="language">Idioma</span>
+          <select id="homeLang"></select>
+        </label>
+        <button type="button" id="btnHomeAbout" class="ghost" data-i18n="about">Sobre</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="library" class="screen hidden">
+    <header class="topbar neon-bar">
+      <img class="logo-sm" src="../assets/icons/icon-32.png" width="28" height="28" alt="">
+      <button type="button" id="btnChange" data-i18n="changeFolder">Trocar pasta</button>
+      <div class="folder-meta">
+        <strong id="folderName"></strong>
+        <span id="folderCount" class="muted"></span>
+      </div>
+      <input type="search" id="filter" data-i18n-placeholder="searchPlaceholder" placeholder="Filtrar por nome…" autocomplete="off">
+      <button type="button" id="btnAdv" class="ghost" data-i18n="searchAdvanced">Busca avançada</button>
+      <select id="sort" title="Ordenar">
+        <option value="name-asc" data-i18n="sortNameAsc">Nome (A–Z)</option>
+        <option value="name-desc" data-i18n="sortNameDesc">Nome (Z–A)</option>
+        <option value="mtime-desc" data-i18n="sortDateDesc">Mais recentes</option>
+        <option value="mtime-asc" data-i18n="sortDateAsc">Mais antigos</option>
+        <option value="size-desc" data-i18n="sortSizeDesc">Maior tamanho</option>
+        <option value="size-asc" data-i18n="sortSizeAsc">Menor tamanho</option>
+        <option value="duration-desc" data-i18n="sortDurationDesc">Maior duração</option>
+        <option value="res-desc" data-i18n="sortResDesc">Maior resolução</option>
+      </select>
+      <label class="size-ctl"><span data-i18n="sizeLabel">Tamanho</span>
+        <input type="range" id="rowSize" min="96" max="280" step="8" value="168">
+      </label>
+      <label class="chk compact"><input type="checkbox" id="libRecursive"><span data-i18n="subfolders">Subpastas</span></label>
+      <button type="button" id="btnCompare" class="ghost" data-i18n="compare">Comparar</button>
+      <button type="button" id="btnCopy" class="ghost" data-i18n="copyTo">Copiar para pasta…</button>
+    </header>
+    <div id="advSearch" class="adv-search hidden neon-panel">
+      <label><span data-i18n="searchSize">Tamanho (KB)</span>
+        <input type="number" id="minSize" min="0" placeholder="mín"><input type="number" id="maxSize" min="0" placeholder="máx">
+      </label>
+      <label><span data-i18n="searchDuration">Duração (s)</span>
+        <input type="number" id="minDur" min="0" step="0.1" placeholder="mín"><input type="number" id="maxDur" min="0" step="0.1" placeholder="máx">
+      </label>
+      <label><span data-i18n="searchResolution">Resolução mínima (px)</span>
+        <input type="number" id="minW" min="0" placeholder="W"><input type="number" id="minH" min="0" placeholder="H">
+      </label>
+      <button type="button" id="btnClearAdv" data-i18n="clear">Limpar</button>
+    </div>
+    <div class="lib-body">
+      <aside id="sidebar" class="sidebar neon-panel">
+        <button type="button" id="sideAll" class="side-link active" data-i18n="filterAll">Toda a biblioteca</button>
+        <button type="button" id="sideFav" class="side-link" data-i18n="filterFavorites">Só favoritos</button>
+        <button type="button" id="sideDup" class="side-link" data-i18n="detectDuplicates">Detectar duplicados</button>
+        <h3 data-i18n="shortcuts">Atalhos</h3>
+        <ul id="shortcutList"></ul>
+        <button type="button" id="btnPin" class="ghost" data-i18n="addShortcut">Fixar pasta atual</button>
+        <h3 data-i18n="recentFolders">Pastas recentes</h3>
+        <ul id="sideRecent"></ul>
+        <h3 data-i18n="collections">Coleções</h3>
+        <ul id="collectionList"></ul>
+        <div class="row">
+          <input type="text" id="newColName" data-i18n-placeholder="collectionName" placeholder="Nome da coleção">
+          <button type="button" id="btnNewCol" data-i18n="newCollection">Nova coleção</button>
+        </div>
+        <h3 data-i18n="settings">Configurações</h3>
+        <label class="chk"><input type="checkbox" id="hoverOnly"><span data-i18n="hoverOnly">Prévia só no hover</span></label>
+        <label class="field"><span data-i18n="theme">Tema</span>
+          <select id="themeSel">
+            <option value="dark" data-i18n="themeDark">Escuro</option>
+            <option value="light" data-i18n="themeLight">Claro</option>
+          </select>
+        </label>
+        <label class="field"><span data-i18n="language">Idioma</span>
+          <select id="langSel"></select>
+        </label>
+        <button type="button" id="btnAbout" class="ghost" data-i18n="about">Sobre</button>
+      </aside>
+      <div id="scroll" class="scroll">
+        <div id="canvas" class="canvas"></div>
+        <div id="empty" class="empty hidden"></div>
+      </div>
+    </div>
+    <div id="loading" class="loading hidden" data-i18n="loading">Lendo a pasta…</div>
+  </section>
+
+    <section id="viewer" class="screen viewer hidden">
+    <header class="topbar viewer-bar neon-bar">
+      <button type="button" id="vClose" title="Esc">←</button>
+      <button type="button" id="vPrevGif" title="↑">↑</button>
+      <button type="button" id="vNextGif" title="↓">↓</button>
+      <strong id="vName"></strong>
+      <span id="vPos" class="muted"></span>
+      <span id="vMeta" class="muted"></span>
+      <button type="button" id="vFav" title="Favorito">★</button>
+      <span class="spacer"></span>
+      <button type="button" id="vZoomOut">−</button>
+      <button type="button" id="vZoomLabel">100%</button>
+      <button type="button" id="vZoomIn">+</button>
+      <button type="button" id="vFit" data-i18n="fit">Ajustar</button>
+      <button type="button" id="v100" data-i18n="actualSize">100%</button>
+      <button type="button" id="vFs" data-i18n="fullscreen">Tela cheia</button>
+      <button type="button" id="vReveal" data-i18n="reveal">Mostrar na pasta</button>
+    </header>
+    <div id="vStage" class="stage">
+      <canvas id="vCanvas"></canvas>
+      <div id="vCropBox" class="crop-box hidden"></div>
+      <p id="vMsg" class="error hidden"></p>
+    </div>
+    <footer class="viewer-tools neon-bar">
+      <button type="button" id="vFrameBack">⟨</button>
+      <button type="button" id="vPlay" data-i18n="pause">Pausar</button>
+      <button type="button" id="vFrameFwd">⟩</button>
+      <input type="range" id="vSlider" min="0" max="0" value="0">
+      <span id="vCounter" class="muted"></span>
+      <button type="button" id="vSlower">−</button>
+      <button type="button" id="vSpeed">1×</button>
+      <button type="button" id="vFaster">+</button>
+      <button type="button" id="vExport" data-i18n="exportFrame">Exportar quadro</button>
+      <button type="button" id="vExtract" data-i18n="extractFrames">Extrair quadros</button>
+      <button type="button" id="vCrop" data-i18n="crop">Cortar</button>
+      <span id="cropLabs" class="hidden crop-labs">
+        <label><span data-i18n="cropStart">Quadro inicial</span> <input type="number" id="cropStart" min="1" value="1"></label>
+        <label><span data-i18n="cropEnd">Quadro final</span> <input type="number" id="cropEnd" min="1" value="1"></label>
+      </span>
+      <button type="button" id="vExportEdit" data-i18n="exportEdited">Exportar GIF editado</button>
+      <button type="button" id="vToWebp" data-i18n="convertWebp">Converter para WebP</button>
+      <button type="button" id="vToMp4" data-i18n="convertMp4">Converter para MP4</button>
+    </footer>
+  </section>
+
+<section id="compare" class="screen compare hidden">
+    <header class="topbar neon-bar">
+      <button type="button" id="cmpClose" data-i18n="closeCompare">Fechar comparação</button>
+      <span class="spacer"></span>
+    </header>
+    <div class="cmp-grid">
+      <figure><figcaption id="cmpAName"></figcaption><canvas id="cmpA"></canvas></figure>
+      <figure><figcaption id="cmpBName"></figcaption><canvas id="cmpB"></canvas></figure>
+    </div>
+  </section>
+
+  <div id="about" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card neon-panel">
+      <img src="../assets/icons/icon-128.png" width="72" height="72" alt="NyanGIF">
+      <h2 id="aboutTitle">NyanGIF</h2>
+      <p id="aboutVersion"></p>
+      <p class="muted" data-i18n="aboutText">Visualizador de animações feito por cleitinhodev / Bugzinho. Só os itens visíveis ficam animados, para cuidar da memória.</p>
+      <nav class="about-links">
+        <a id="aboutSite" href="#" data-url="https://www.bugzinho.com/" data-i18n="site">Site</a>
+        <a id="aboutRepo" href="#" data-url="https://github.com/cleitinhodev/nyangif" data-i18n="repository">Repositório</a>
+        <a id="aboutDonate" href="#" data-url="https://www.bugzinho.com/donate" data-i18n="donate">Donate</a>
+      </nav>
+      <button type="button" id="aboutClose" data-i18n="close">Fechar</button>
+    </div>
+  </div>
+  <div id="ctx" class="ctx hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="hidden" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></symbol>
+    <symbol id="i-fs" viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm0-4h2V7h3V5H5v5h2zm10 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
+    <symbol id="i-fs-exit" viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path fill="currentColor" d="M10 4H4v16h16V8h-8l-2-4z"/></symbol>
+  </svg>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

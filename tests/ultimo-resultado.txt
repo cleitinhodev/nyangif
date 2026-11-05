@@ -1,0 +1,63 @@
+✔ Tela inicial em português com botão de selecionar pasta
+✔ Sem "última pasta" na primeira execução
+✔ Biblioteca lista os 44 .gif da pasta (43 válidos + 1 inválido) — {"total":44,"rendered":32,"active":24,"gifSrc":24,"thumbSrc":0,"noSrc":8,"thumbs":24,"paused":false,"rows":10,"totalHeight":2185}
+✔ Layout em linhas justificadas: tiles preenchem a largura
+✔ Tiles mantêm a proporção do GIF (cabeçalho lido corretamente)
+✔ Tile do GIF inválido é mostrado como inválido
+✔ Todos os tiles visíveis estão com o GIF real carregado — {"vis":24,"offTotal":8,"offWithGif":0,"visWithoutGif":0}
+✔ GIF visível está realmente animando
+✔ Pasta com 1500 GIFs abre rápido — 140 ms
+✔ Virtualização: só uma fração dos 1500 tiles existe no DOM — {"total":1500,"rendered":32,"active":24,"gifSrc":24,"thumbSrc":0,"noSrc":8,"thumbs":48,"paused":false,"rows":338,"totalHeight":78138}
+✔ Nenhum tile fora da tela mantém o GIF animado carregado (varredura completa) — {"gif":0,"offWithGif":0,"visWithoutGif":0}
+✔ Todo tile visível tem o GIF real (sem tile parado na tela)
+✔ Máximo de elementos no DOM e GIFs ativos ao mesmo tempo ficou pequeno — DOM máx=54, GIFs ativos máx=28
+✔ Memória do renderizador não cresce com o tamanho da pasta e é liberada ao parar de rolar — início=577 MB, pico=856 MB, após parar=356 MB, amostras=580/760/802/866/838/829/839/854 MB
+✔ Tile 0 visível no topo carrega o GIF (gifapp:)
+✔ Depois da varredura e da liberação de cache, o GIF visível continua animando
+✔ Ao rolar para longe, o tile 0 sai do DOM (src liberado)
+✔ Tiles na zona de folga usam miniatura estática (blob:) ou nada — nunca o GIF — {"n":28,"kinds":["-"]}
+✔ DOM do renderizador pequeno (sem vazamento de tiles) — Nodes=2436, JSHeap=4 MB
+✔ Filtro sem resultados mostra mensagem
+✔ Filtro retorna apenas os GIFs correspondentes — n=113
+✔ Ordenação por tamanho
+✔ Opção "Subpastas" inclui GIFs de subpastas (1520)
+✔ Visualizador abre e decodifica quadros (12 quadros, 200×120) — {"n":12,"w":200,"h":120,"cw":200,"name":"teste_quadros.gif"}
+✔ Biblioteca para todas as animações enquanto o visualizador está aberto
+✔ Atrasos por quadro respeitados em 1× (volta ≈ 1800 ms) — 1737 ms
+✔ Rótulo de velocidade mostra 2×
+✔ Velocidade 2× reduz a volta pela metade (≈ 900 ms) — 900 ms
+✔ Clicar no rótulo volta a 1×
+✔ Velocidade mínima 0,25×
+✔ Velocidade máxima 4×
+✔ Pausar interrompe a animação
+✔ Próximo quadro avança 1
+✔ Quadro anterior recua (com volta circular)
+✔ Seta → avança quadro
+✔ Seta ← recua quadro
+✔ Slider vai ao quadro 8 e o contador mostra "Quadro 8 / 12"
+✔ Exportação grava PNG e sugere nome "..._quadro_008.png" — /tmp/giflib-e2e-small/teste_quadros_quadro_008.png
+✔ PNG exportado é idêntico ao quadro 8 do GIF (conferido com Pillow) — True 0
+✔ Botão 100% leva a escala a 1
+✔ Zoom + aumenta
+✔ Ajustar volta ao modo ajustado
+✔ Roda do mouse dá zoom
+✔ Arrastar move a imagem
+✔ Botão "Tela cheia" ativa a tela cheia
+✔ Em tela cheia a barra some após alguns segundos parado
+✔ F11 sai da tela cheia
+✔ F11 entra em tela cheia
+✔ Esc fecha o visualizador (e sai da tela cheia)
+✔ Ao fechar, os GIFs visíveis voltam a animar
+✔ GIF com transparência (20 quadros) abre
+✔ Último GIF da lista: botão "próximo GIF" desabilitado
+✔ Quadro exportado de GIF transparente (disposal 2) confere com o Pillow (tecla S) — quadro 4: True 0
+✔ Seta ↑ vai ao GIF anterior
+✔ Seta ↓ vai ao próximo GIF
+✔ GIF pesado (90 quadros 1280×720) reproduz com cache limitado — {"cache":90,"max":91}; memória 320→622 MB
+✔ GIF inválido mostra mensagem de erro (sem travar)
+✔ Última pasta salva nas configurações — /tmp/giflib-e2e-small
+✔ Ao reabrir o app, oferece "Reabrir última pasta"
+✔ Reabrir última pasta funciona
+✔ Nenhum erro/aviso no console do app
+
+61/61 verificações passaram.
