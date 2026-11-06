@@ -3,6 +3,10 @@ import { t, setLang, applyI18n, LANGS, getLang } from './i18n.js';
 import { Library } from './library.js';
 import { Viewer } from './viewer.js';
 import { Compare } from './compare.js';
+import { installGlobalHandlers, log } from './log.js';
+
+installGlobalHandlers();
+log('info', `interface carregada (ImageDecoder: ${typeof ImageDecoder === 'function' ? 'sim' : 'não'}, ${navigator.userAgent})`);
 
 const api = window.api;
 let settings = {};

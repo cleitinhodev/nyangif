@@ -2,7 +2,7 @@
 
 Visualizador de GIFs, WebP animado e APNG para Windows, focado em uma biblioteca em mosaico e no uso cuidadoso de memória: **somente os arquivos visíveis na tela ficam animados**.
 
-Versão **0.2.0** · feito por [cleitinhodev](https://github.com/cleitinhodev) / [Bugzinho](https://www.bugzinho.com/)
+Versão **0.2.1** · feito por [cleitinhodev](https://github.com/cleitinhodev) / [Bugzinho](https://www.bugzinho.com/)
 
 ## Recursos
 
@@ -55,6 +55,18 @@ Gera instalador NSIS, executável portátil e zip em `dist/`. O Windows pode avi
 ### Conversão MP4 / WebP
 
 A extração de quadros e a exportação de GIF (recorte/velocidade) funcionam sem extras. A conversão para **MP4** e **WebP animado** usa o `ffmpeg` instalado no sistema. Se ele não estiver no PATH, o app avisa e as demais funções seguem normais.
+
+## Diagnóstico de problemas
+
+- Erros (com stack trace) ficam em `nyangif.log`, na pasta de dados do app. No Windows: `%APPDATA%\NyanGIF\nyangif.log` (o arquivo anterior vira `nyangif.log.old` ao passar de 2 MB).
+- `Ctrl+Shift+I` abre as ferramentas de desenvolvedor (DevTools).
+- GIFs são decodificados por um decodificador JavaScript próprio (`src/renderer/gifdecoder.js`); WebP/APNG usam o `ImageDecoder` do Chromium, com tempo limite e reserva para imagem estática.
+
+## Novidades da 0.2.1
+
+- Corrigido: ao clicar em um GIF, o visualizador (e a tela Comparar) abriam fora da área visível da janela, abaixo da biblioteca. Agora são sobreposições de tela inteira.
+- Leitura dos arquivos do visualizador/comparar via IPC (sem `fetch` no protocolo customizado), tempos limite em todas as etapas de abertura e aviso de erro na tela.
+- Log de erros `nyangif.log` e atalho `Ctrl+Shift+I`.
 
 ## Licença
 

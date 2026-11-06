@@ -143,17 +143,20 @@ button:hover { filter: brightness(1.08); }
 .empty { padding: 40px; text-align: center; color: var(--muted); }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 70%, transparent); z-index: 4; }
 .viewer { display: flex; flex-direction: column; }
+/* Visualizador e Comparar são sobreposições de tela inteira. Na 0.2.0 eles ficavam no fluxo da página, abaixo da
+   biblioteca (que ocupa 100% da altura), e por isso abriam fora da área visível da janela. */
+.viewer, .compare { position: fixed; inset: 0; z-index: 10; height: auto; background: var(--bg); }
 .viewer.hidden { display: none !important; }
 .spacer { flex: 1; }
 .stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; background: #000; }
-#vCanvas { max-width: 100%; max-height: 100%; }
+#vCanvas { position: absolute; left: 0; top: 0; max-width: none; max-height: none; }
 .viewer-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; }
 #vSeek { flex: 1; min-width: 120px; }
 .compare { display: flex; flex-direction: column; }
 .compare.hidden { display: none !important; }
 .cmp-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; min-height: 0; }
 .cmp-grid figure { margin: 0; display: flex; flex-direction: column; min-width: 0; }
-.cmp-grid canvas { flex: 1; width: 100%; background: #000; border-radius: 10px; border: 1px solid var(--border); }
+.cmp-grid canvas { flex: 1; width: 100%; min-height: 0; object-fit: contain; background: #000; border-radius: 10px; border: 1px solid var(--border); }
 .modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(4, 0, 10, 0.62); }
 .modal-card { width: min(420px, 92vw); padding: 28px 24px; border-radius: 18px; text-align: center; }
 .about-links { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; }

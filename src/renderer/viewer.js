@@ -1,6 +1,8 @@
 import { $, fmtSize, sleep, toast, mimeOf } from './util.js';
 import { t, fmtSpeed } from './i18n.js';
 import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.js';
+import { openFrameSource, probeNative } from './framesource.js';
+import { log, errInfo } from './log.js';
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 const FRAME_BUDGET = 320 * 1024 * 1024;
@@ -12,7 +14,7 @@ export class Viewer {
     this.root = $('#viewer'); this.stage = $('#vStage'); this.canvas = $('#vCanvas'); this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.slider = $('#vSlider'); this.counter = $('#vCounter'); this.playBtn = $('#vPlay');
     this.list = []; this.index = 0; this.token = 0;
-    this.decoder = null; this.cache = new Map(); this.pending = new Map(); this.maxCache = 16;
+    this.source = null; this.cache = new Map(); this.pending = new Map(); this.maxCache = 16;
     this.n = 0; this.w = 0; this.h = 0; this.idx = 0; this.playing = false; this.runId = 0; this.showSeq = 0;
     this.speed = 1; this.fit = true; this.scale = 1; this.tx = 0; this.ty = 0; this.fullscreen = false;
     this.isOpen = false; this.idleTimer = 0;
@@ -102,7 +104,7 @@ export class Viewer {
 
   cleanup() {
     this.cache.forEach((e) => e.bitmap.close()); this.cache.clear(); this.pending.clear();
-    if (this.decoder) { try { this.decoder.close(); } catch {} this.decoder = null; }
+    if (this.source) { try { this.source.close(); } catch {} this.source = null; }
     this.n = 0;
   }
 
@@ -120,17 +122,14 @@ export class Viewer {
     this.canvas.style.visibility = 'hidden';
     this.msg(t('loadingGif'));
     this.updateUi();
+    const t0 = performance.now();
     try {
-      if (typeof ImageDecoder === 'undefined') throw new Error('ImageDecoder indisponível');
-      const res = await fetch(this.api.gifUrl(item.path));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const buf = await res.arrayBuffer();
-      if (token !== this.token) return;
-      const dec = new ImageDecoder({ data: buf, type: mimeOf(item.path) });
-      this.decoder = dec;
-      await dec.tracks.ready; await dec.completed;
-      if (token !== this.token) return;
-      this.n = dec.tracks.selectedTrack.frameCount;
+      const src = await openFrameSource(this.api, item.path, {
+        onFallback: (e, from, to) => { const ei = errInfo(e); log('warn', `visualizador: decodificador "${from}" falhou em "${item.path}", usando "${to}" — ${ei.msg}`, ei.stack); },
+      });
+      if (token !== this.token) { src.close(); return; }
+      this.source = src;
+      this.n = src.n;
       const first = await this.getFrame(0);
       if (token !== this.token) return;
       this.w = first.bitmap.width; this.h = first.bitmap.height;
@@ -145,11 +144,15 @@ export class Viewer {
       if (token !== this.token) return;
       this.updateUi();
       if (this.n > 1) this.play();
+      if (src.kind !== 'native' && /\.gif$/i.test(item.path)) setTimeout(() => probeNative(this.api, item.path, log), 2500);
     } catch (err) {
       if (token !== this.token) return;
-      console.info('Falha ao abrir:', err);
+      const ei = errInfo(err);
+      log('error', `visualizador: falha ao abrir "${item.path}" após ${Math.round(performance.now() - t0)} ms — ${ei.msg}`, ei.stack);
+      this.cleanup();
       this.n = 0; this.updateUi();
       this.msg(t('openFail'));
+      toast(t('openFailToast').replace('{name}', item.name), true, 7000);
     }
   }
   hasValid(d) { for (let i = this.index + d; i >= 0 && i < this.list.length; i += d) if (this.list[i].valid) return true; return false; }
@@ -160,14 +163,12 @@ export class Viewer {
     const hit = this.cache.get(i);
     if (hit) { this.cache.delete(i); this.cache.set(i, hit); return hit; }
     if (this.pending.has(i)) return this.pending.get(i);
-    const dec = this.decoder;
+    const src = this.source;
+    if (!src) return Promise.reject(new Error('nenhum GIF aberto'));
     const p = (async () => {
-      const { image } = await dec.decode({ frameIndex: i });
-      const bitmap = await createImageBitmap(image);
-      let dur = (image.duration || 0) / 1000; image.close();
-      if (dur <= 10) dur = 100;
-      const entry = { bitmap, dur };
-      if (this.decoder === dec) {
+      const entry = await src.getFrame(i);
+      if (this.source !== src) { try { entry.bitmap.close(); } catch {} throw new Error('GIF trocado'); }
+      {
         this.cache.set(i, entry);
         while (this.cache.size > this.maxCache) { const k = this.cache.keys().next().value; this.cache.get(k).bitmap.close(); this.cache.delete(k); }
       }

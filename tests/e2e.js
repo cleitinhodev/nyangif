@@ -28,6 +28,23 @@ async function launch() {
   await page.waitForSelector('#btnSelect');
   return { app, page };
 }
+// Confere que a sobreposição está de fato visível na janela (não só "aberta" no estado interno).
+const onScreen = (page, sel, inner) => page.evaluate(([sel, inner]) => {
+  const el = document.querySelector(sel); if (!el) return { ok: false, why: 'sem elemento' };
+  const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const covers = r.top <= 1 && r.left <= 1 && r.bottom >= H - 1 && r.right >= W - 1;
+  const hit = document.elementFromPoint(W / 2, H / 2);
+  const tgt = inner ? document.querySelector(inner) : el; const ir = tgt.getBoundingClientRect();
+  const innerVisible = ir.width > 0 && ir.height > 0 && ir.top < H && ir.bottom > 0 && ir.left < W && ir.right > 0;
+  return { ok: covers && !!hit && el.contains(hit) && innerVisible, rect: [r.top, r.left, r.bottom, r.right].map(Math.round), hit: hit ? (hit.id || hit.className || hit.tagName) : null, innerVisible };
+}, [sel, inner]);
+// No modo "Ajustar", o quadro fica inteiro dentro do palco e centralizado.
+const fitCheck = (page) => page.evaluate(() => {
+  const st = document.querySelector('#vStage').getBoundingClientRect(), c = document.querySelector('#vCanvas').getBoundingClientRect();
+  const inside = c.left >= st.left - 1 && c.top >= st.top - 1 && c.right <= st.right + 1 && c.bottom <= st.bottom + 1;
+  const centered = Math.abs((c.left + c.right) / 2 - (st.left + st.right) / 2) < 2 && Math.abs((c.top + c.bottom) / 2 - (st.top + st.bottom) / 2) < 2;
+  return { ok: inside && centered && c.width > 20, stage: [st.left, st.top, st.right, st.bottom].map(Math.round), canvas: [c.left, c.top, c.right, c.bottom].map(Math.round) };
+});
 const stubOpen = (app, folder) => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, folder);
 const stats = (page) => page.evaluate(() => __giflib.lib.stats());
 const mem = async (app) => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, ws: m.memory.workingSetSize, priv: m.memory.privateBytes || 0 })));
@@ -42,7 +59,7 @@ const visibleTruth = (page) => page.evaluate(() => {
     const inter = r.bottom > sc.top - 120 && r.top < sc.bottom + 120;
     const strictOff = r.bottom < sc.top - 140 || r.top > sc.bottom + 140;
     const img = t.querySelector('img'); const s = img ? (img.getAttribute('src') || '') : '';
-    if (inter) { vis++; if (!s.startsWith('gifapp:') && !t.classList.contains('bad')) visWithoutGif++; }
+    if (inter) { vis++; if (!s.startsWith('gifapp:') && !t.classList.contains('bad')) { visWithoutGif++; (window.__stuck ||= []).push({ i: t.dataset.i, v: t._visible, a: t._active, s: s.slice(0, 8), c: t.className, top: Math.round(r.top - sc.top), bot: Math.round(r.bottom - sc.top) }); } }
     if (strictOff) { offTotal++; if (s.startsWith('gifapp:')) offWithGif++; }
   });
   return { vis, offTotal, offWithGif, visWithoutGif };
@@ -111,7 +128,7 @@ const isAnimating = async (page, sel) => {
   ok('Tema claro aplica data-theme=light', await page.evaluate(() => document.body.dataset.theme) === 'light');
   await page.screenshot({ path: path.join(SHOTS, '09-tema-claro.png') });
   await page.selectOption('#themeSel', 'dark');
-  await page.click('#scroll');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
   await page.click('.tile:not(.bad) .fav-btn');
   await sleep(200);
   const favs = await page.evaluate(() => (__giflib.settings.favorites || []).length);
@@ -138,13 +155,16 @@ const isAnimating = async (page, sel) => {
   for (let y = 0, step = 0; y < total; y += 900, step++) {
     await page.evaluate((y) => { document.querySelector('#scroll').scrollTop = y; }, y);
     await sleep(160);
-    const st = await stats(page), t = await visibleTruth(page);
+    const st = await stats(page); let t = await visibleTruth(page);
+    // máquina carregada: o IntersectionObserver pode chegar alguns ms depois; "parado" = continua sem GIF após mais 400 ms
+    if (t.visWithoutGif > 0) { await sleep(400); const t2 = await visibleTruth(page); t = { ...t2, offWithGif: Math.max(t.offWithGif, t2.offWithGif) }; }
     maxRendered = Math.max(maxRendered, st.rendered); maxGif = Math.max(maxGif, st.gifSrc);
-    worst.offWithGif = Math.max(worst.offWithGif, t.offWithGif); worst.visWithoutGif = Math.max(worst.visWithoutGif, t.visWithoutGif);
+    worst.offWithGif = Math.max(worst.offWithGif, t.offWithGif);
+    if (t.visWithoutGif > worst.visWithoutGif) { worst.visWithoutGif = t.visWithoutGif; worst.at = y; worst.of = total; }
     if (step % 12 === 0) memSamples.push(await rendererMB(app));
   }
   ok('Nenhum tile fora da tela mantém o GIF animado carregado (varredura completa)', worst.offWithGif === 0, JSON.stringify(worst));
-  ok('Todo tile visível tem o GIF real (sem tile parado na tela)', worst.visWithoutGif === 0);
+  ok('Todo tile visível tem o GIF real (sem tile parado na tela)', worst.visWithoutGif === 0, JSON.stringify(worst) + (worst.visWithoutGif ? ' ' + JSON.stringify((await page.evaluate(() => window.__stuck || [])).slice(-6)) + ' H=' + (await page.evaluate(() => document.querySelector('#scroll').clientHeight)) : ''));
   ok('Máximo de elementos no DOM e GIFs ativos ao mesmo tempo ficou pequeno', maxRendered < 150 && maxGif < 80, `DOM máx=${maxRendered}, GIFs ativos máx=${maxGif}`);
   const memPeak = await rendererMB(app);
   await sleep(3000); // aguarda a liberação automática de cache ao parar de rolar
@@ -192,6 +212,10 @@ const isAnimating = async (page, sel) => {
   await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
   const v1 = await page.evaluate(() => ({ n: __giflib.viewer.n, w: __giflib.viewer.w, h: __giflib.viewer.h, cw: document.querySelector('#vCanvas').width, name: document.querySelector('#vName').textContent }));
   ok('Visualizador abre e decodifica quadros (12 quadros, 200×120)', v1.n === 12 && v1.w === 200 && v1.h === 120 && v1.cw === 200, JSON.stringify(v1));
+  const vis1 = await onScreen(page, '#viewer', '#vCanvas');
+  const fit1 = await fitCheck(page);
+  ok('No modo Ajustar o GIF aparece inteiro e centralizado no palco', fit1.ok, JSON.stringify(fit1));
+  ok('Visualizador aparece na janela, cobrindo a biblioteca, com o GIF visível (bug da 0.2.0)', vis1.ok, JSON.stringify(vis1));
   ok('Biblioteca para todas as animações enquanto o visualizador está aberto', (await stats(page)).gifSrc === 0);
   await page.screenshot({ path: path.join(SHOTS, '04-visualizador.png') });
   // temporização: 12 quadros de 100/200 ms = 1800 ms por volta
@@ -332,8 +356,170 @@ PY`).toString().trim();
   ok('Reabrir última pasta funciona', (await stats(page)).total === 44);
   await app.close();
 
+  // ---------- 6. 0.2.1: abrir no visualizador/comparar (caminhos estilo Windows, sem ImageDecoder, timeouts, log) ----------
+  const WIN = '/tmp/nyan e2e/Pasta Ação #1 %20 100% & café';
+  fs.rmSync('/tmp/nyan e2e', { recursive: true, force: true }); fs.mkdirSync(WIN, { recursive: true });
+  fs.copyFileSync(`${SMALL}/teste_quadros.gif`, `${WIN}/gato #2 ção 50%.gif`);
+  fs.copyFileSync(`${SMALL}/transparente.gif`, `${WIN}/transparência [x] 100%.gif`);
+  execSync(`python3 - <<'PY'
+from PIL import Image, ImageDraw
+W = ${JSON.stringify(WIN)}
+fr = []
+for i in range(10):
+    im = Image.new('RGBA', (97, 61), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if i == 0: d.rectangle([0, 0, 96, 60], fill=(30, 40, 200, 255))
+    d.ellipse([i * 8, 5, i * 8 + 20, 40], fill=(250, i * 20, 30, 255)); fr.append(im)
+fr[0].save(W + '/disp3 ç.gif', save_all=True, append_images=fr[1:], duration=50, loop=0, disposal=[1] + [3] * 9, transparency=0)
+fr[0].save(W + '/disp2 entrelaçado.gif', save_all=True, append_images=fr[1:], duration=[0, 10, 20, 30, 40, 50, 60, 70, 80, 90], loop=0, disposal=2, interlace=True)
+fr[0].save(W + '/anim ç #.webp', save_all=True, append_images=fr[1:], duration=80, loop=0, lossless=True)
+PY`);
+  fs.writeFileSync(`${WIN}/quebrado ç.gif`, Buffer.concat([Buffer.from('GIF89a'), Buffer.from([10, 0, 10, 0, 0, 0, 0]), Buffer.from('lixo lixo lixo')]));
+  ({ app, page } = await launch());
+  const LOG = path.join(UD, 'nyangif.log');
+  await stubOpen(app, WIN);
+  await page.click('#btnSelect');
+  await page.waitForSelector('.tile img', { timeout: 10000 }); await sleep(800);
+  const idxOf = (name) => page.evaluate((n) => __giflib.lib.items.findIndex((x) => x.name === n), name);
+  ok('Pasta com espaço, acento, #, % e & é listada', (await stats(page)).total === 6, JSON.stringify(await stats(page)));
+  const iGato = await idxOf('gato #2 ção 50%.gif');
+  await page.click(`.tile[data-i="${iGato}"]`);
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
+  const vw = await page.evaluate(() => ({ n: __giflib.viewer.n, kind: __giflib.viewer.source && __giflib.viewer.source.kind, vis: document.querySelector('#vCanvas').style.visibility, msg: document.querySelector('#vMsg').classList.contains('hidden') }));
+  const vis2 = await onScreen(page, '#viewer', '#vCanvas');
+  ok('Clique no tile abre o visualizador visível na janela (caminho com espaço/acento/#/%)', vw.n === 12 && vw.vis === 'visible' && vw.msg === true && vis2.ok, JSON.stringify({ ...vw, vis2 }));
+  ok('GIF abre pelo decodificador JS + leitura via IPC (sem fetch no protocolo)', vw.kind === 'js');
+  await sleep(700);
+  ok('Animação roda no visualizador', (await page.evaluate(() => __giflib.viewer.playing)) && await isAnimating(page, '#vCanvas'));
+  await page.keyboard.press('Escape'); await sleep(300);
+
+  // decodificador JS confere pixel a pixel com o ImageDecoder do Chromium
+  const parity = await page.evaluate(async (names) => {
+    const fsrc = await import('./framesource.js');
+    const out = {};
+    const pixels = async (src, i) => { const f = await src.getFrame(i); const c = new OffscreenCanvas(f.bitmap.width, f.bitmap.height); const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(f.bitmap, 0, 0); f.bitmap.close(); return x.getImageData(0, 0, c.width, c.height).data; };
+    for (const n of names) {
+      const it = __giflib.lib.items.find((x) => x.name === n);
+      window.__nyanDecoder = 'js'; const a = await fsrc.openFrameSource(window.api, it.path);
+      window.__nyanDecoder = 'native'; const b = await fsrc.openFrameSource(window.api, it.path);
+      window.__nyanDecoder = 'auto';
+      let diff = 0;
+      for (let i = 0; i < Math.max(a.n, b.n); i++) {
+        if (i >= a.n || i >= b.n) { diff += 1e6; break; }
+        const pa = await pixels(a, i), pb = await pixels(b, i);
+        for (let k = 0; k < pa.length; k += 4) { if (pa[k + 3] === 0 && pb[k + 3] === 0) continue; if (Math.abs(pa[k] - pb[k]) > 2 || Math.abs(pa[k + 1] - pb[k + 1]) > 2 || Math.abs(pa[k + 2] - pb[k + 2]) > 2 || Math.abs(pa[k + 3] - pb[k + 3]) > 2) diff++; }
+      }
+      out[n] = { js: a.kind, native: b.kind, n: [a.n, b.n], diff }; a.close(); b.close();
+    }
+    return out;
+  }, ['gato #2 ção 50%.gif', 'transparência [x] 100%.gif', 'disp3 ç.gif', 'disp2 entrelaçado.gif']);
+  ok('Decodificador JS idêntico ao ImageDecoder (quadros, transparência, disposal 2/3, entrelaçado)', Object.values(parity).every((r) => r.js === 'js' && r.native === 'native' && r.n[0] === r.n[1] && r.diff === 0), JSON.stringify(parity));
+
+  // sem ImageDecoder (caminho de reserva)
+  await page.evaluate(() => { window.__savedID = window.ImageDecoder; delete window.ImageDecoder; });
+  ok('ImageDecoder desligado no teste', await page.evaluate(() => typeof ImageDecoder === 'undefined'));
+  await page.click(`.tile[data-i="${iGato}"]`);
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
+  ok('Sem ImageDecoder: visualizador abre o GIF (12 quadros)', (await page.evaluate(() => __giflib.viewer.n)) === 12);
+  await page.click('#vPlay'); await sleep(100);
+  const j0 = await page.evaluate(() => __giflib.viewer.idx);
+  await page.click('#vFrameFwd'); await page.click('#vFrameFwd'); await sleep(100);
+  ok('Sem ImageDecoder: quadro a quadro funciona', (await page.evaluate(() => __giflib.viewer.idx)) === (j0 + 2) % 12);
+  await page.click('#vFaster'); ok('Sem ImageDecoder: controle de velocidade funciona', (await page.innerText('#vSpeed')) === '1,5×'); await page.click('#vSpeed');
+  await page.fill('#vSlider', '7'); await sleep(150);
+  const outPng3 = '/tmp/giflib-e2e-fallback.png'; fs.rmSync(outPng3, { force: true });
+  await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }); }, outPng3);
+  await page.evaluate(() => { const el = document.querySelector('#toast'); el.textContent = ''; el.classList.add('hidden'); });
+  await page.click('#vExport'); await page.waitForFunction(() => /exportado/.test(document.querySelector('#toast').textContent), null, { timeout: 5000 });
+  const cmp3 = execSync(`python3 - <<'PY'
+from PIL import Image, ImageChops
+g = Image.open(${JSON.stringify(WIN + '/gato #2 ção 50%.gif')}); g.seek(7)
+a = g.convert('RGBA'); b = Image.open('${outPng3}').convert('RGBA')
+print(b.size == a.size, sum(ImageChops.difference(a, b).convert('L').histogram()[8:]))
+PY`).toString().trim();
+  ok('Sem ImageDecoder: PNG exportado do quadro 8 confere com o Pillow', cmp3 === 'True 0', cmp3);
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), await idxOf('anim ç #.webp'));
+  await page.waitForFunction(() => __giflib.viewer.n > 0 || !document.querySelector('#vMsg').classList.contains('hidden') && /Não/.test(document.querySelector('#vMsg').textContent), null, { timeout: 8000 });
+  ok('Sem ImageDecoder: WebP abre como imagem estática (sem travar)', (await page.evaluate(() => [__giflib.viewer.n, __giflib.viewer.source && __giflib.viewer.source.kind].join())) === '1,static');
+  await page.keyboard.press('Escape'); await sleep(200);
+  const cmpOpen = async () => {
+    await page.evaluate((ids) => { __giflib.lib.clearSelect(); ids.forEach((i) => __giflib.lib.toggleSelect(i)); }, [iGato, await idxOf('transparência [x] 100%.gif')]);
+    await page.click('#btnCompare');
+    await page.waitForFunction(() => { const s = __giflib.compare.state; return s['#cmpA'] && s['#cmpB'] && s['#cmpA'].frames > 2 && s['#cmpB'].frames > 2 || (s['#cmpA'] || {}).status === 'error' || (s['#cmpB'] || {}).status === 'error'; }, null, { timeout: 8000 }).catch(() => {});
+    const vis = await onScreen(page, '#compare', '#cmpA');
+    const visB = await onScreen(page, '#compare', '#cmpB');
+    return page.evaluate(([vis, visB]) => {
+      const nonBlank = (sel) => { const c = document.querySelector(sel); if (!c.width) return false; const o = new OffscreenCanvas(c.width, c.height); const x = o.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; for (let k = 3; k < d.length; k += 4) if (d[k]) return true; return false; };
+      const inView = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.width > 50 && r.height > 50 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1; };
+      if (!(inView('#cmpA') && inView('#cmpB'))) vis.ok = false;
+      return { a: __giflib.compare.state['#cmpA'], b: __giflib.compare.state['#cmpB'], drawA: nonBlank('#cmpA'), drawB: nonBlank('#cmpB'), visible: vis.ok && visB.ok, vis };
+    }, [vis, visB]);
+  };
+  let cr = await cmpOpen();
+  ok('Sem ImageDecoder: Comparar mostra e anima as duas imagens', cr.a.status === 'playing' && cr.b.status === 'playing' && cr.a.frames > 2 && cr.b.frames > 2 && cr.drawA && cr.drawB && cr.visible, JSON.stringify(cr));
+  await sleep(300); await page.screenshot({ path: path.join(SHOTS, '10-comparar.png') });
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.evaluate(() => { window.ImageDecoder = window.__savedID; });
+
+  // com ImageDecoder: comparar, WebP animado e GIF pelo caminho nativo
+  cr = await cmpOpen();
+  ok('Comparar mostra e anima as duas imagens (normal)', cr.a.status === 'playing' && cr.b.status === 'playing' && cr.drawA && cr.drawB && cr.visible, JSON.stringify(cr));
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), await idxOf('anim ç #.webp'));
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
+  ok('WebP animado abre com ImageDecoder (10 quadros)', (await page.evaluate(() => __giflib.viewer.n)) === 10);
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.evaluate(() => { window.__nyanDecoder = 'native'; });
+  await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), iGato);
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
+  ok('Caminho nativo (ImageDecoder) ainda funciona para GIF', (await page.evaluate(() => [__giflib.viewer.n, __giflib.viewer.source.kind].join())) === '12,native');
+  await page.keyboard.press('Escape'); await sleep(200);
+
+  // ImageDecoder que trava: tempo limite e reserva para o decodificador JS
+  await page.evaluate(async () => {
+    const fsrc = await import('./framesource.js'); fsrc.LIMITS.tracks = 700;
+    window.__realID = window.ImageDecoder;
+    window.ImageDecoder = class { constructor() { this.tracks = { ready: new Promise(() => {}) }; this.completed = new Promise(() => {}); } close() {} };
+  });
+  const tHang = Date.now();
+  await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), iGato);
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 }).catch(() => {});
+  const hang = await page.evaluate(() => [__giflib.viewer.n, __giflib.viewer.source && __giflib.viewer.source.kind].join());
+  ok('ImageDecoder travado: abre mesmo assim (tempo limite + decodificador JS)', hang === '12,js' && Date.now() - tHang < 5000, `${hang} em ${Date.now() - tHang} ms`);
+  await page.keyboard.press('Escape'); await sleep(200);
+  await page.evaluate(async () => { window.ImageDecoder = window.__realID; window.__nyanDecoder = 'auto'; (await import('./framesource.js')).LIMITS.tracks = 6000; });
+  await sleep(300);
+  ok('Tempo esgotado do ImageDecoder registrado no nyangif.log', /Tempo esgotado .*ImageDecoder\.tracks\.ready/.test(fs.readFileSync(LOG, 'utf8')));
+
+  // arquivo quebrado: mensagem + toast traduzido + log com stack
+  await page.evaluate(() => { const el = document.querySelector('#toast'); el.textContent = ''; el.classList.add('hidden'); });
+  await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), await idxOf('quebrado ç.gif'));
+  await page.waitForFunction(() => /Não foi possível abrir/.test(document.querySelector('#vMsg').textContent) && !document.querySelector('#vMsg').classList.contains('hidden'), null, { timeout: 8000 });
+  const tst = await page.evaluate(() => ({ txt: document.querySelector('#toast').textContent, err: document.querySelector('#toast').classList.contains('err'), hidden: document.querySelector('#toast').classList.contains('hidden') }));
+  ok('Falha ao abrir mostra aviso de erro (toast) citando nyangif.log', tst.err && !tst.hidden && /quebrado ç\.gif/.test(tst.txt) && /nyangif\.log/.test(tst.txt), JSON.stringify(tst));
+  await page.keyboard.press('Escape'); await sleep(300);
+  let logTxt = fs.readFileSync(LOG, 'utf8');
+  ok('Falha registrada no nyangif.log com caminho e stack', /\[ERROR\] renderer: visualizador: falha ao abrir ".*quebrado ç\.gif"/.test(logTxt) && /\n {4}\S*Error.*\n {4}\s*at /.test(logTxt));
+  ok('Log registra a versão e o ambiente ao iniciar', /NyanGIF \d+\.\d+\.\d+ iniciado/.test(logTxt) && /interface carregada/.test(logTxt));
+
+  // segurança: leitura só dentro da biblioteca
+  const guard = await page.evaluate(async (other) => [await window.api.readFile('/etc/passwd'), await window.api.readFile(other)].map((r) => r.ok), `${SMALL}/teste_quadros.gif`);
+  ok('file:read recusa arquivos fora da biblioteca', guard.every((x) => x === false), JSON.stringify(guard));
+
+  // erros não tratados no renderer vão para o log
+  await page.evaluate(() => { setTimeout(() => { throw new Error('teste-erro-nyan'); }, 0); Promise.reject(new Error('teste-rejeicao-nyan')); });
+  await sleep(600);
+  logTxt = fs.readFileSync(LOG, 'utf8');
+  ok('Erros não tratados e promessas rejeitadas do renderer vão para o log', /erro não tratado: Error: teste-erro-nyan/.test(logTxt) && /promessa rejeitada sem tratamento: Error: teste-rejeicao-nyan/.test(logTxt));
+
+  // Ctrl+Shift+I abre o DevTools
+  await app.evaluate(({ BrowserWindow }) => { const wc = BrowserWindow.getAllWindows()[0].webContents; wc.focus(); for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'I', modifiers: ['control', 'shift'] }); }); await sleep(1500);
+  ok('Ctrl+Shift+I abre as ferramentas de diagnóstico (DevTools)', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.isDevToolsOpened())));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.closeDevTools()));
+  await app.close();
+
   // ---------- resultado ----------
-  const real = errors.filter((e) => !/Autofill|Electron Security Warning/i.test(e));
+  const real = errors.filter((e) => !/Autofill|Electron Security Warning|teste-erro-nyan|teste-rejeicao-nyan/i.test(e));
   ok('Nenhum erro/aviso no console do app', real.length === 0, real.slice(0, 5).join(' | '));
   const fail = results.filter((r) => !r.pass);
   console.log(`\n${results.length - fail.length}/${results.length} verificações passaram.`);

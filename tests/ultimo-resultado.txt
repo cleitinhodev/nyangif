@@ -1,31 +1,41 @@
 ✔ Tela inicial em português com botão de selecionar pasta
+✔ Ícone do app carrega na tela inicial
+✔ Janela Sobre tem Site, Repositório e Donate nessa ordem — ["https://www.bugzinho.com/","https://github.com/cleitinhodev/nyangif","https://www.bugzinho.com/donate"]
+✔ Sobre mostra o nome NyanGIF
+✔ Sobre fecha
 ✔ Sem "última pasta" na primeira execução
-✔ Biblioteca lista os 44 .gif da pasta (43 válidos + 1 inválido) — {"total":44,"rendered":32,"active":24,"gifSrc":24,"thumbSrc":0,"noSrc":8,"thumbs":24,"paused":false,"rows":10,"totalHeight":2185}
+✔ Biblioteca lista os 44 .gif da pasta (43 válidos + 1 inválido) — {"total":44,"rendered":31,"active":17,"gifSrc":17,"thumbSrc":0,"noSrc":14,"thumbs":17,"paused":false,"rows":11,"totalHeight":2375}
 ✔ Layout em linhas justificadas: tiles preenchem a largura
 ✔ Tiles mantêm a proporção do GIF (cabeçalho lido corretamente)
 ✔ Tile do GIF inválido é mostrado como inválido
-✔ Todos os tiles visíveis estão com o GIF real carregado — {"vis":24,"offTotal":8,"offWithGif":0,"visWithoutGif":0}
+✔ Todos os tiles visíveis estão com o GIF real carregado — {"vis":17,"offTotal":10,"offWithGif":0,"visWithoutGif":0}
 ✔ GIF visível está realmente animando
-✔ Pasta com 1500 GIFs abre rápido — 140 ms
-✔ Virtualização: só uma fração dos 1500 tiles existe no DOM — {"total":1500,"rendered":32,"active":24,"gifSrc":24,"thumbSrc":0,"noSrc":8,"thumbs":48,"paused":false,"rows":338,"totalHeight":78138}
+✔ Tema claro aplica data-theme=light
+✔ Marcar favorito pelo botão da miniatura — n=1
+✔ Filtro de favoritos reduz a lista
+✔ Voltar a toda a biblioteca restaura os 44 itens
+✔ Pasta com 1500 GIFs abre rápido — 244 ms
+✔ Virtualização: só uma fração dos 1500 tiles existe no DOM — {"total":1500,"rendered":31,"active":17,"gifSrc":17,"thumbSrc":0,"noSrc":14,"thumbs":34,"paused":false,"rows":375,"totalHeight":84975}
 ✔ Nenhum tile fora da tela mantém o GIF animado carregado (varredura completa) — {"gif":0,"offWithGif":0,"visWithoutGif":0}
-✔ Todo tile visível tem o GIF real (sem tile parado na tela)
-✔ Máximo de elementos no DOM e GIFs ativos ao mesmo tempo ficou pequeno — DOM máx=54, GIFs ativos máx=28
-✔ Memória do renderizador não cresce com o tamanho da pasta e é liberada ao parar de rolar — início=577 MB, pico=856 MB, após parar=356 MB, amostras=580/760/802/866/838/829/839/854 MB
+✔ Todo tile visível tem o GIF real (sem tile parado na tela) — {"gif":0,"offWithGif":0,"visWithoutGif":0}
+✔ Máximo de elementos no DOM e GIFs ativos ao mesmo tempo ficou pequeno — DOM máx=48, GIFs ativos máx=26
+✔ Memória do renderizador não cresce com o tamanho da pasta e é liberada ao parar de rolar — início=574 MB, pico=959 MB, após parar=387 MB, amostras=577/793/894/917/898/916/937/907 MB
 ✔ Tile 0 visível no topo carrega o GIF (gifapp:)
 ✔ Depois da varredura e da liberação de cache, o GIF visível continua animando
 ✔ Ao rolar para longe, o tile 0 sai do DOM (src liberado)
-✔ Tiles na zona de folga usam miniatura estática (blob:) ou nada — nunca o GIF — {"n":28,"kinds":["-"]}
-✔ DOM do renderizador pequeno (sem vazamento de tiles) — Nodes=2436, JSHeap=4 MB
+✔ Tiles na zona de folga usam miniatura estática (blob:) ou nada — nunca o GIF — {"n":22,"kinds":["-"]}
+✔ DOM do renderizador pequeno (sem vazamento de tiles) — Nodes=2535, JSHeap=4 MB
 ✔ Filtro sem resultados mostra mensagem
 ✔ Filtro retorna apenas os GIFs correspondentes — n=113
 ✔ Ordenação por tamanho
 ✔ Opção "Subpastas" inclui GIFs de subpastas (1520)
 ✔ Visualizador abre e decodifica quadros (12 quadros, 200×120) — {"n":12,"w":200,"h":120,"cw":200,"name":"teste_quadros.gif"}
+✔ No modo Ajustar o GIF aparece inteiro e centralizado no palco — {"ok":true,"stage":[0,57,1360,729],"canvas":[140,69,1220,717]}
+✔ Visualizador aparece na janela, cobrindo a biblioteca, com o GIF visível (bug da 0.2.0) — {"ok":true,"rect":[0,0,832,1360],"hit":"vCanvas","innerVisible":true}
 ✔ Biblioteca para todas as animações enquanto o visualizador está aberto
-✔ Atrasos por quadro respeitados em 1× (volta ≈ 1800 ms) — 1737 ms
+✔ Atrasos por quadro respeitados em 1× (volta ≈ 1800 ms) — 1800 ms
 ✔ Rótulo de velocidade mostra 2×
-✔ Velocidade 2× reduz a volta pela metade (≈ 900 ms) — 900 ms
+✔ Velocidade 2× reduz a volta pela metade (≈ 900 ms) — 901 ms
 ✔ Clicar no rótulo volta a 1×
 ✔ Velocidade mínima 0,25×
 ✔ Velocidade máxima 4×
@@ -50,14 +60,37 @@
 ✔ Ao fechar, os GIFs visíveis voltam a animar
 ✔ GIF com transparência (20 quadros) abre
 ✔ Último GIF da lista: botão "próximo GIF" desabilitado
-✔ Quadro exportado de GIF transparente (disposal 2) confere com o Pillow (tecla S) — quadro 4: True 0
+✔ Quadro exportado de GIF transparente (disposal 2) confere com o Pillow (tecla S) — quadro 5: True 0
 ✔ Seta ↑ vai ao GIF anterior
 ✔ Seta ↓ vai ao próximo GIF
-✔ GIF pesado (90 quadros 1280×720) reproduz com cache limitado — {"cache":90,"max":91}; memória 320→622 MB
+✔ GIF pesado (90 quadros 1280×720) reproduz com cache limitado — {"cache":90,"max":91}; memória 398→769 MB
 ✔ GIF inválido mostra mensagem de erro (sem travar)
 ✔ Última pasta salva nas configurações — /tmp/giflib-e2e-small
 ✔ Ao reabrir o app, oferece "Reabrir última pasta"
 ✔ Reabrir última pasta funciona
+✔ Pasta com espaço, acento, #, % e & é listada — {"total":6,"rendered":6,"active":6,"gifSrc":6,"thumbSrc":0,"noSrc":0,"thumbs":6,"paused":false,"rows":2,"totalHeight":458}
+✔ Clique no tile abre o visualizador visível na janela (caminho com espaço/acento/#/%) — {"n":12,"kind":"js","vis":"visible","msg":true,"vis2":{"ok":true,"rect":[0,0,832,1360],"hit":"vCanvas","innerVisible":true}}
+✔ GIF abre pelo decodificador JS + leitura via IPC (sem fetch no protocolo)
+✔ Animação roda no visualizador
+✔ Decodificador JS idêntico ao ImageDecoder (quadros, transparência, disposal 2/3, entrelaçado) — {"gato #2 ção 50%.gif":{"js":"js","native":"native","n":[12,12],"diff":0},"transparência [x] 100%.gif":{"js":"js","native":"native","n":[20,20],"diff":0},"disp3 ç.gif":{"js":"js","native":"native","n":[10,10],"diff":0},"disp2 entrelaçado.gif":{"js":"js","native":"native","n":[10,10],"diff":0}}
+✔ ImageDecoder desligado no teste
+✔ Sem ImageDecoder: visualizador abre o GIF (12 quadros)
+✔ Sem ImageDecoder: quadro a quadro funciona
+✔ Sem ImageDecoder: controle de velocidade funciona
+✔ Sem ImageDecoder: PNG exportado do quadro 8 confere com o Pillow — True 0
+✔ Sem ImageDecoder: WebP abre como imagem estática (sem travar)
+✔ Sem ImageDecoder: Comparar mostra e anima as duas imagens — {"a":{"status":"playing","frames":3,"kind":"js","n":12},"b":{"status":"playing","frames":6,"kind":"js","n":20},"drawA":true,"drawB":true,"visible":true,"vis":{"ok":true,"rect":[0,0,832,1360],"hit":"cmp-grid","innerVisible":true}}
+✔ Comparar mostra e anima as duas imagens (normal) — {"a":{"status":"playing","frames":3,"kind":"js","n":12},"b":{"status":"playing","frames":6,"kind":"js","n":20},"drawA":true,"drawB":true,"visible":true,"vis":{"ok":true,"rect":[0,0,832,1360],"hit":"cmp-grid","innerVisible":true}}
+✔ WebP animado abre com ImageDecoder (10 quadros)
+✔ Caminho nativo (ImageDecoder) ainda funciona para GIF
+✔ ImageDecoder travado: abre mesmo assim (tempo limite + decodificador JS) — 12,js em 712 ms
+✔ Tempo esgotado do ImageDecoder registrado no nyangif.log
+✔ Falha ao abrir mostra aviso de erro (toast) citando nyangif.log — {"txt":"Não foi possível abrir “quebrado ç.gif”. O erro foi salvo em nyangif.log (Ctrl+Shift+I abre as ferramentas de diagnóstico).","err":true,"hidden":false}
+✔ Falha registrada no nyangif.log com caminho e stack
+✔ Log registra a versão e o ambiente ao iniciar
+✔ file:read recusa arquivos fora da biblioteca — [false,false]
+✔ Erros não tratados e promessas rejeitadas do renderer vão para o log
+✔ Ctrl+Shift+I abre as ferramentas de diagnóstico (DevTools)
 ✔ Nenhum erro/aviso no console do app
 
-61/61 verificações passaram.
+94/94 verificações passaram.

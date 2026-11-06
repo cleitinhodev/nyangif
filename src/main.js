@@ -25,6 +25,28 @@ const MEDIA_EXT = /\.(gif|webp|png)$/i;
 let win = null;
 let libraryRoot = null;
 
+// ---------- log de diagnóstico (userData/nyangif.log) ----------
+const LOG_MAX = 2 * 1024 * 1024;
+const logFile = () => path.join(app.getPath('userData'), 'nyangif.log');
+function stamp() {
+  const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  const off = -d.getTimezoneOffset(), sign = off >= 0 ? '+' : '-';
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')} ${sign}${p2(Math.floor(Math.abs(off) / 60))}${p2(Math.abs(off) % 60)}`;
+}
+function writeLog(level, msg, extra) {
+  try {
+    const f = logFile();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    try { if (fs.statSync(f).size > LOG_MAX) fs.renameSync(f, f + '.old'); } catch {}
+    const lines = String(extra || '').trim();
+    fs.appendFileSync(f, `[${stamp()}] [${String(level).toUpperCase()}] ${String(msg).slice(0, 4000)}${lines ? '\n    ' + lines.slice(0, 8000).replace(/\n/g, '\n    ') : ''}\n`);
+  } catch {}
+}
+process.on('uncaughtException', (e) => { writeLog('error', 'main: exceção não tratada: ' + (e && e.message), e && e.stack); console.error(e); });
+process.on('unhandledRejection', (e) => writeLog('error', 'main: promessa rejeitada sem tratamento: ' + (e && e.message ? e.message : String(e)), e && e.stack));
+
+const MAX_READ = 1024 * 1024 * 1024;
+
 const settingsFile = () => path.join(app.getPath('userData'), 'config.json');
 const metaCacheFile = () => path.join(app.getPath('userData'), 'meta-cache.json');
 const DEFAULTS = {
@@ -347,6 +369,26 @@ function registerIpc() {
       return { ok: false, error: e.message === 'NAO_PASTA' ? 'NAO_PASTA' : String(e.message) };
     }
   });
+  ipcMain.handle('file:read', async (_e, p0) => {
+    const full = path.resolve(String(p0 || ''));
+    if (!insideLibrary(full) || !MEDIA_EXT.test(full)) return { ok: false, error: 'FORA_DA_BIBLIOTECA' };
+    try {
+      const st = await fsp.stat(full);
+      if (!st.isFile()) return { ok: false, error: 'NAO_ARQUIVO' };
+      if (st.size > MAX_READ) return { ok: false, error: 'ARQUIVO_GRANDE_DEMAIS' };
+      const buf = await fsp.readFile(full);
+      return { ok: true, data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
+    } catch (e) {
+      writeLog('error', `file:read falhou em "${full}": ${e.message}`, e.stack);
+      return { ok: false, error: e.code || e.message };
+    }
+  });
+  ipcMain.handle('log:write', (_e, { level, msg, stack } = {}) => {
+    const lv = ['info', 'warn', 'error'].includes(level) ? level : 'info';
+    writeLog(lv, 'renderer: ' + String(msg || ''), stack);
+    return true;
+  });
+  ipcMain.handle('log:path', () => logFile());
   ipcMain.handle('window:setFullscreen', (_e, on) => { if (win) win.setFullScreen(!!on); return win ? win.isFullScreen() : false; });
   ipcMain.handle('window:isFullscreen', () => (win ? win.isFullScreen() : false));
   ipcMain.handle('file:savePng', async (_e, { defaultName, data }) => {
@@ -461,8 +503,19 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.on('before-input-event', (_e, input) => {
-    if (input.type === 'keyDown' && input.key === 'F12' && process.env.GIFLIB_DEVTOOLS) win.webContents.toggleDevTools();
+    if (input.type !== 'keyDown') return;
+    const devtools = (input.control || input.meta) && input.shift && String(input.key).toLowerCase() === 'i';
+    if (devtools || (input.key === 'F12' && process.env.GIFLIB_DEVTOOLS)) { _e.preventDefault(); win.webContents.toggleDevTools(); }
   });
+  win.webContents.on('console-message', (ev) => {
+    const level = ev && typeof ev.level === 'string' ? ev.level : '';
+    if (level === 'error') writeLog('error', `console: ${ev.message} @ ${ev.sourceId || ''}:${ev.lineNumber || 0}`);
+  });
+  win.webContents.on('preload-error', (_e, p0, err) => writeLog('error', 'preload falhou: ' + p0, err && err.stack));
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => writeLog('error', `falha ao carregar a interface: ${code} ${desc} ${url}`));
+  win.webContents.on('render-process-gone', (_e, d) => writeLog('error', 'renderer encerrado: ' + JSON.stringify(d)));
+  win.webContents.on('unresponsive', () => writeLog('warn', 'janela sem resposta (renderer travado)'));
+  win.webContents.on('responsive', () => writeLog('info', 'janela voltou a responder'));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('enter-full-screen', () => win.webContents.send('fullscreen-changed', true));
@@ -474,7 +527,9 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('child-process-gone', (_e, d) => writeLog('warn', 'processo filho encerrado: ' + JSON.stringify(d)));
   app.whenReady().then(() => {
+    writeLog('info', `NyanGIF ${app.getVersion()} iniciado — Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, ${process.platform} ${require('os').release()} ${process.arch}`);
     buildMenu(readSettings().lang || 'pt-BR');
     registerProtocol();
     registerIpc();
