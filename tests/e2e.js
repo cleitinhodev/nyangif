@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function launch() {
   const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, GIFLIB_USERDATA: UD } });
-  app.process().stderr.on('data', (d) => { const s = String(d); if (/error/i.test(s) && !/dbus|gles|viz|gpu|vaapi|egl|gbm|DevTools|angle|libva/i.test(s)) errors.push('[main] ' + s.trim()); });
+  app.process().stderr.on('data', (d) => { const s = String(d); if (/error/i.test(s) && !/dbus|gles|viz|gpu|vaapi|egl|gbm|DevTools|angle|libva|XGetWindowAttributes|x11_software_bitmap/i.test(s)) errors.push('[main] ' + s.trim()); });
   const page = await app.firstWindow();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()} @${(m.location().url || '').slice(0, 90)}`); });
   page.on('pageerror', (e) => errors.push('[pageerror] ' + e.message));
@@ -46,6 +46,20 @@ const fitCheck = (page) => page.evaluate(() => {
   return { ok: inside && centered && c.width > 20, stage: [st.left, st.top, st.right, st.bottom].map(Math.round), canvas: [c.left, c.top, c.right, c.bottom].map(Math.round) };
 });
 const stubOpen = (app, folder) => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, folder);
+const sendKey = (app, keyCode) => app.evaluate(({ BrowserWindow }, keyCode) => {
+  const wc = BrowserWindow.getAllWindows()[0].webContents;
+  wc.focus();
+  for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode });
+}, keyCode);
+const isWinFs = (app) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+const bannerState = (page) => page.evaluate(() => {
+  const el = document.querySelector('#fsBanner');
+  if (!el) return { visible: false, text: '', fade: false, hidden: true };
+  const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+  const visible = !el.classList.contains('hidden') && !el.classList.contains('fade') && st.display !== 'none' && parseFloat(st.opacity) > 0.2 && r.width > 0 && r.top >= 0 && r.top < innerHeight / 2;
+  return { visible, text: el.textContent, fade: el.classList.contains('fade'), hidden: el.classList.contains('hidden'), top: Math.round(r.top) };
+});
+
 const stats = (page) => page.evaluate(() => __giflib.lib.stats());
 const mem = async (app) => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, ws: m.memory.workingSetSize, priv: m.memory.privateBytes || 0 })));
 const rendererMB = async (app) => { const m = (await mem(app)).filter((x) => x.type === 'Tab'); return Math.round(m.reduce((a, x) => a + (x.priv || x.ws), 0) / 1024); };
@@ -288,20 +302,56 @@ PY`).toString().trim();
   await page.keyboard.press('0');
 
   // tela cheia
+  const fsEnterAt = Date.now();
   await page.click('#vFs'); await sleep(1200);
-  const fs1 = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+  const fs1 = await isWinFs(app);
   ok('Botão "Tela cheia" ativa a tela cheia', fs1 === true && (await page.evaluate(() => document.querySelector('#viewer').classList.contains('fullscreen'))));
+  const ban1 = await bannerState(page);
+  ok('Ao entrar em tela cheia, o aviso "Pressione Esc..." aparece no topo', ban1.visible && ban1.text === 'Pressione Esc para sair da tela cheia', JSON.stringify(ban1));
+  ok('Botão de sair da tela cheia fica visível na barra do visualizador', await page.isVisible('#vFs'));
   await page.screenshot({ path: path.join(SHOTS, '05-tela-cheia.png') });
   await sleep(3200);
   ok('Em tela cheia a barra some após alguns segundos parado', await page.evaluate(() => document.querySelector('#viewer').classList.contains('idle')));
+  ok('Mesmo com a barra oculta, o botão de sair da tela cheia permanece visível', await page.isVisible('#fsExitBtn') && await page.evaluate(() => {
+    const b = document.querySelector('#vFs'); const r = b.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(b).pointerEvents !== 'none';
+  }));
+  const waitBanner = 5600 - (Date.now() - fsEnterAt);
+  if (waitBanner > 0) await sleep(waitBanner);
+  const ban2 = await bannerState(page);
+  ok('O aviso de Esc some após cerca de 5 segundos', !ban2.visible, JSON.stringify(ban2));
   await page.keyboard.press('F11'); await sleep(1200);
-  ok('F11 sai da tela cheia', (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())) === false);
+  ok('F11 sai da tela cheia', (await isWinFs(app)) === false);
+  ok('F11 não fecha o visualizador', await page.isVisible('#viewer'));
   await page.keyboard.press('F11'); await sleep(1000);
-  ok('F11 entra em tela cheia', (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())) === true);
+  ok('F11 entra em tela cheia', (await isWinFs(app)) === true);
+  ok('O aviso reaparece ao entrar de novo em tela cheia', (await bannerState(page)).visible);
+  // ordem 1: primeiro Esc sai da tela cheia; o segundo fecha o visualizador
   await page.keyboard.press('Escape'); await sleep(1000);
-  ok('Esc fecha o visualizador (e sai da tela cheia)', (await page.isHidden('#viewer')) && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())) === false);
+  ok('Primeiro Esc sai da tela cheia e mantém o visualizador aberto', (await isWinFs(app)) === false && (await page.isVisible('#viewer')));
+  ok('O aviso some ao sair da tela cheia', !(await bannerState(page)).visible);
+  await page.keyboard.press('Escape'); await sleep(1000);
+  ok('Segundo Esc fecha o visualizador', (await page.isHidden('#viewer')) && (await isWinFs(app)) === false);
   await sleep(600);
   ok('Ao fechar, os GIFs visíveis voltam a animar', (await stats(page)).gifSrc > 0);
+
+  // ordem 2: F11 e Esc pelo processo principal (before-input-event), inclusive com foco no slider
+  await page.click('.tile[data-i="0"]');
+  await page.waitForFunction(() => __giflib.viewer.n > 0, null, { timeout: 8000 });
+  await sendKey(app, 'F11'); await sleep(1200);
+  ok('F11 pelo processo principal entra em tela cheia', (await isWinFs(app)) === true);
+  await page.focus('#vSlider');
+  await sendKey(app, 'Escape'); await sleep(1000);
+  ok('Esc com foco no slider (pelo processo principal) sai da tela cheia sem fechar o visualizador', (await isWinFs(app)) === false && (await page.isVisible('#viewer')));
+  await sendKey(app, 'Escape'); await sleep(800);
+  ok('Segundo Esc (processo principal) fecha o visualizador', await page.isHidden('#viewer'));
+
+  // biblioteca em tela cheia
+  await sendKey(app, 'F11'); await sleep(1200);
+  ok('F11 na biblioteca entra em tela cheia', (await isWinFs(app)) === true && (await page.isHidden('#viewer')));
+  ok('Aviso de Esc também aparece na biblioteca', (await bannerState(page)).visible);
+  await sendKey(app, 'Escape'); await sleep(1000);
+  ok('Esc na biblioteca sai da tela cheia e não mexe no visualizador', (await isWinFs(app)) === false && (await page.isHidden('#viewer')) && (await stats(page)).total > 0);
 
   // navegação entre GIFs e GIF transparente / pesado
   await page.fill('#filter', ''); await sleep(300);

@@ -188,8 +188,33 @@ button:hover { filter: brightness(1.08); }
 .stage.dragging { cursor: grabbing; }
 #vCanvas.pixelated { image-rendering: pixelated; image-rendering: crisp-edges; }
 .crop-box { position:absolute; border:2px dashed var(--accent2); box-shadow:0 0 0 9999px rgba(0,0,0,.35); pointer-events:none; }
-#viewer.fullscreen.idle .topbar,
 #viewer.fullscreen.idle .viewer-tools { opacity:0; pointer-events:none; transition:opacity .4s; }
+#viewer.fullscreen.idle .topbar { opacity:1; pointer-events:none; transition:opacity .4s; }
+#viewer.fullscreen.idle .topbar > :not(#vFs) { opacity:0; }
+#viewer.fullscreen.idle #vFs { pointer-events:auto; }
+.fs-banner {
+  position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  z-index: 50; pointer-events: none;
+  padding: 10px 22px; border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: 0 0 22px var(--glow), var(--shadow);
+  color: var(--text); font-weight: 600; letter-spacing: 0.01em;
+  opacity: 1; transition: opacity .45s ease;
+  max-width: min(92vw, 520px); text-align: center;
+}
+.fs-banner.fade { opacity: 0; }
+.fs-banner.hidden { display: none; }
+.fs-exit-btn {
+  position: fixed; top: 16px; right: 16px; z-index: 45;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--border); color: var(--text);
+  border-radius: 999px; padding: 8px 14px;
+  box-shadow: 0 0 16px var(--glow);
+}
+.fs-exit-btn:hover { box-shadow: 0 0 22px var(--glow); }
+.fs-exit-btn.hidden { display: none; }
+#viewer:not(.hidden):not(.idle) ~ #fsExitBtn { display: none; }
 #vFav.on { color: var(--accent2); }
 svg.i { width:16px; height:16px; vertical-align:middle; }
 .crop-labs { display:inline-flex; gap:8px; align-items:center; }

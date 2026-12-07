@@ -3,6 +3,7 @@ import { t, setLang, applyI18n, LANGS, getLang } from './i18n.js';
 import { Library } from './library.js';
 import { Viewer } from './viewer.js';
 import { Compare } from './compare.js';
+import { installFullscreen, isAnyFullscreen, exitAllFullscreen, toggleFullscreen } from './fullscreen.js';
 import { installGlobalHandlers, log } from './log.js';
 
 installGlobalHandlers();
@@ -31,9 +32,29 @@ const viewer = new Viewer(api, {
   onClose: (i) => { lib.setExternalPause(false); lib.scrollToIndex(i); },
   onFav: (item) => toggleFav(item),
   isFav,
+  onEscape: () => onEscape(),
 });
 const compare = new Compare(api, { onClose: () => lib.setExternalPause(false) });
+installFullscreen(api);
 window.__giflib = { lib, viewer, compare, get settings() { return settings; } };
+
+async function onEscape(info = {}) {
+  if (onEscape._lock) return;
+  onEscape._lock = true;
+  try {
+    if (info.windowWasFullscreen || await isAnyFullscreen()) {
+      await exitAllFullscreen();
+      return;
+    }
+    if (!$('#about').classList.contains('hidden')) { hideAbout(); return; }
+    if (compare.isOpen) { compare.close(); return; }
+    if (viewer.isOpen) { viewer.close(); return; }
+    if (!$('#library').classList.contains('hidden') && document.activeElement === $('#filter')) {
+      $('#filter').value = ''; applyView(); $('#filter').blur();
+    }
+  } finally { setTimeout(() => { onEscape._lock = false; }, 80); }
+}
+api.onInputEscape((info) => onEscape(info || {}));
 
 function fillLangSelects() {
   for (const sel of [$('#homeLang'), $('#langSel')]) {
@@ -322,10 +343,16 @@ $('#sideDup').onclick = async () => {
 document.addEventListener('click', () => $('#ctx').classList.add('hidden'));
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'F11' && viewer.isOpen === false && !compare.isOpen) { e.preventDefault(); api.isFullscreen().then((v) => api.setFullscreen(!v)); }
+  if (e.key === 'F11') {
+    e.preventDefault();
+    // Se o processo principal já tratou o F11 (before-input-event), este evento não chega.
+    toggleFullscreen();
+    return;
+  }
   if (e.key === 'Escape') {
-    if (!$('#about').classList.contains('hidden')) { hideAbout(); return; }
-    if (!viewer.isOpen && !$('#library').classList.contains('hidden') && document.activeElement === $('#filter')) { $('#filter').value = ''; applyView(); $('#filter').blur(); }
+    e.preventDefault();
+    onEscape();
+    return;
   }
   if (viewer.isOpen || compare.isOpen) return;
   if ($('#library').classList.contains('hidden')) return;

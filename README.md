@@ -2,7 +2,7 @@
 
 Visualizador de GIFs, WebP animado e APNG para Windows, focado em uma biblioteca em mosaico e no uso cuidadoso de memória: **somente os arquivos visíveis na tela ficam animados**.
 
-Versão **0.2.1** · feito por [cleitinhodev](https://github.com/cleitinhodev) / [Bugzinho](https://www.bugzinho.com/)
+Versão **0.2.2** · feito por [cleitinhodev](https://github.com/cleitinhodev) / [Bugzinho](https://www.bugzinho.com/)
 
 ## Recursos
 
@@ -61,6 +61,12 @@ A extração de quadros e a exportação de GIF (recorte/velocidade) funcionam s
 - Erros (com stack trace) ficam em `nyangif.log`, na pasta de dados do app. No Windows: `%APPDATA%\NyanGIF\nyangif.log` (o arquivo anterior vira `nyangif.log.old` ao passar de 2 MB).
 - `Ctrl+Shift+I` abre as ferramentas de desenvolvedor (DevTools).
 - GIFs são decodificados por um decodificador JavaScript próprio (`src/renderer/gifdecoder.js`); WebP/APNG usam o `ImageDecoder` do Chromium, com tempo limite e reserva para imagem estática.
+
+## Novidades da 0.2.2
+
+- Esc sai da tela cheia em qualquer tela (primeiro Esc só sai da tela cheia; no visualizador, o segundo Esc fecha o GIF). F11 continua alternando. Vale mesmo com o foco no slider ou nos botões, e também se o atalho for tratado no processo principal.
+- Ao entrar em tela cheia, aparece no topo o aviso “Pressione Esc para sair da tela cheia” (traduzido) por 5 segundos, depois some em fade. O botão de sair permanece visível.
+- Corrigido um condicionamento de corrida no mosaico: alguns tiles visíveis às vezes não começavam a animar (IntersectionObserver disparava “fora da tela” quando o tile ainda não estava no DOM).
 
 ## Novidades da 0.2.1
 

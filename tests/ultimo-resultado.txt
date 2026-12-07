@@ -14,17 +14,17 @@
 ✔ Marcar favorito pelo botão da miniatura — n=1
 ✔ Filtro de favoritos reduz a lista
 ✔ Voltar a toda a biblioteca restaura os 44 itens
-✔ Pasta com 1500 GIFs abre rápido — 244 ms
+✔ Pasta com 1500 GIFs abre rápido — 305 ms
 ✔ Virtualização: só uma fração dos 1500 tiles existe no DOM — {"total":1500,"rendered":31,"active":17,"gifSrc":17,"thumbSrc":0,"noSrc":14,"thumbs":34,"paused":false,"rows":375,"totalHeight":84975}
 ✔ Nenhum tile fora da tela mantém o GIF animado carregado (varredura completa) — {"gif":0,"offWithGif":0,"visWithoutGif":0}
 ✔ Todo tile visível tem o GIF real (sem tile parado na tela) — {"gif":0,"offWithGif":0,"visWithoutGif":0}
 ✔ Máximo de elementos no DOM e GIFs ativos ao mesmo tempo ficou pequeno — DOM máx=48, GIFs ativos máx=26
-✔ Memória do renderizador não cresce com o tamanho da pasta e é liberada ao parar de rolar — início=574 MB, pico=959 MB, após parar=387 MB, amostras=577/793/894/917/898/916/937/907 MB
+✔ Memória do renderizador não cresce com o tamanho da pasta e é liberada ao parar de rolar — início=563 MB, pico=913 MB, após parar=402 MB, amostras=566/797/899/878/899/872/919/890 MB
 ✔ Tile 0 visível no topo carrega o GIF (gifapp:)
 ✔ Depois da varredura e da liberação de cache, o GIF visível continua animando
 ✔ Ao rolar para longe, o tile 0 sai do DOM (src liberado)
 ✔ Tiles na zona de folga usam miniatura estática (blob:) ou nada — nunca o GIF — {"n":22,"kinds":["-"]}
-✔ DOM do renderizador pequeno (sem vazamento de tiles) — Nodes=2535, JSHeap=4 MB
+✔ DOM do renderizador pequeno (sem vazamento de tiles) — Nodes=3065, JSHeap=5 MB
 ✔ Filtro sem resultados mostra mensagem
 ✔ Filtro retorna apenas os GIFs correspondentes — n=113
 ✔ Ordenação por tamanho
@@ -35,7 +35,7 @@
 ✔ Biblioteca para todas as animações enquanto o visualizador está aberto
 ✔ Atrasos por quadro respeitados em 1× (volta ≈ 1800 ms) — 1800 ms
 ✔ Rótulo de velocidade mostra 2×
-✔ Velocidade 2× reduz a volta pela metade (≈ 900 ms) — 901 ms
+✔ Velocidade 2× reduz a volta pela metade (≈ 900 ms) — 900 ms
 ✔ Clicar no rótulo volta a 1×
 ✔ Velocidade mínima 0,25×
 ✔ Velocidade máxima 4×
@@ -53,17 +53,31 @@
 ✔ Roda do mouse dá zoom
 ✔ Arrastar move a imagem
 ✔ Botão "Tela cheia" ativa a tela cheia
+✔ Ao entrar em tela cheia, o aviso "Pressione Esc..." aparece no topo — {"visible":true,"text":"Pressione Esc para sair da tela cheia","fade":false,"hidden":false,"top":64}
+✔ Botão de sair da tela cheia fica visível na barra do visualizador
 ✔ Em tela cheia a barra some após alguns segundos parado
+✔ Mesmo com a barra oculta, o botão de sair da tela cheia permanece visível
+✔ O aviso de Esc some após cerca de 5 segundos — {"visible":false,"text":"Pressione Esc para sair da tela cheia","fade":false,"hidden":true,"top":0}
 ✔ F11 sai da tela cheia
+✔ F11 não fecha o visualizador
 ✔ F11 entra em tela cheia
-✔ Esc fecha o visualizador (e sai da tela cheia)
+✔ O aviso reaparece ao entrar de novo em tela cheia
+✔ Primeiro Esc sai da tela cheia e mantém o visualizador aberto
+✔ O aviso some ao sair da tela cheia
+✔ Segundo Esc fecha o visualizador
 ✔ Ao fechar, os GIFs visíveis voltam a animar
+✔ F11 pelo processo principal entra em tela cheia
+✔ Esc com foco no slider (pelo processo principal) sai da tela cheia sem fechar o visualizador
+✔ Segundo Esc (processo principal) fecha o visualizador
+✔ F11 na biblioteca entra em tela cheia
+✔ Aviso de Esc também aparece na biblioteca
+✔ Esc na biblioteca sai da tela cheia e não mexe no visualizador
 ✔ GIF com transparência (20 quadros) abre
 ✔ Último GIF da lista: botão "próximo GIF" desabilitado
 ✔ Quadro exportado de GIF transparente (disposal 2) confere com o Pillow (tecla S) — quadro 5: True 0
 ✔ Seta ↑ vai ao GIF anterior
 ✔ Seta ↓ vai ao próximo GIF
-✔ GIF pesado (90 quadros 1280×720) reproduz com cache limitado — {"cache":90,"max":91}; memória 398→769 MB
+✔ GIF pesado (90 quadros 1280×720) reproduz com cache limitado — {"cache":90,"max":91}; memória 393→748 MB
 ✔ GIF inválido mostra mensagem de erro (sem travar)
 ✔ Última pasta salva nas configurações — /tmp/giflib-e2e-small
 ✔ Ao reabrir o app, oferece "Reabrir última pasta"
@@ -83,7 +97,7 @@
 ✔ Comparar mostra e anima as duas imagens (normal) — {"a":{"status":"playing","frames":3,"kind":"js","n":12},"b":{"status":"playing","frames":6,"kind":"js","n":20},"drawA":true,"drawB":true,"visible":true,"vis":{"ok":true,"rect":[0,0,832,1360],"hit":"cmp-grid","innerVisible":true}}
 ✔ WebP animado abre com ImageDecoder (10 quadros)
 ✔ Caminho nativo (ImageDecoder) ainda funciona para GIF
-✔ ImageDecoder travado: abre mesmo assim (tempo limite + decodificador JS) — 12,js em 712 ms
+✔ ImageDecoder travado: abre mesmo assim (tempo limite + decodificador JS) — 12,js em 714 ms
 ✔ Tempo esgotado do ImageDecoder registrado no nyangif.log
 ✔ Falha ao abrir mostra aviso de erro (toast) citando nyangif.log — {"txt":"Não foi possível abrir “quebrado ç.gif”. O erro foi salvo em nyangif.log (Ctrl+Shift+I abre as ferramentas de diagnóstico).","err":true,"hidden":false}
 ✔ Falha registrada no nyangif.log com caminho e stack
@@ -93,4 +107,4 @@
 ✔ Ctrl+Shift+I abre as ferramentas de diagnóstico (DevTools)
 ✔ Nenhum erro/aviso no console do app
 
-94/94 verificações passaram.
+108/108 verificações passaram.

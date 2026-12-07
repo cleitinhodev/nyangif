@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   setFullscreen: (on) => ipcRenderer.invoke('window:setFullscreen', on),
   isFullscreen: () => ipcRenderer.invoke('window:isFullscreen'),
   onFullscreenChange: (cb) => ipcRenderer.on('fullscreen-changed', (_e, v) => cb(v)),
+  onInputEscape: (cb) => ipcRenderer.on('input:escape', (_e, info) => cb(info || {})),
   savePng: (defaultName, data) => ipcRenderer.invoke('file:savePng', { defaultName, data }),
   saveAs: (opts) => ipcRenderer.invoke('file:saveAs', opts),
   pickDir: (title) => ipcRenderer.invoke('file:pickDir', title),

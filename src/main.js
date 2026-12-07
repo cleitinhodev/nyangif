@@ -389,8 +389,8 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('log:path', () => logFile());
-  ipcMain.handle('window:setFullscreen', (_e, on) => { if (win) win.setFullScreen(!!on); return win ? win.isFullScreen() : false; });
-  ipcMain.handle('window:isFullscreen', () => (win ? win.isFullScreen() : false));
+  ipcMain.handle('window:setFullscreen', (_e, on) => { setWindowFullscreen(!!on); return windowIsFullscreen(); });
+  ipcMain.handle('window:isFullscreen', () => windowIsFullscreen());
   ipcMain.handle('file:savePng', async (_e, { defaultName, data }) => {
     const base = (defaultName || 'quadro.png').replace(/[\\/:*?"<>|]/g, '_');
     const r = await dialog.showSaveDialog(win, {
@@ -493,6 +493,28 @@ function registerIpc() {
   });
 }
 
+
+function windowIsFullscreen() {
+  if (!win) return false;
+  try { if (win.isFullScreen()) return true; } catch {}
+  try { if (typeof win.isSimpleFullScreen === 'function' && win.isSimpleFullScreen()) return true; } catch {}
+  return false;
+}
+function setWindowFullscreen(on) {
+  if (!win) return false;
+  try { win.setFullScreen(!!on); } catch {}
+  if (!on) {
+    try { if (typeof win.setSimpleFullScreen === 'function' && win.isSimpleFullScreen()) win.setSimpleFullScreen(false); } catch {}
+  }
+  return windowIsFullscreen();
+}
+function exitHtmlFullscreenInPage() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.executeJavaScript(
+    '(function(){var d=document; if(d.fullscreenElement&&d.exitFullscreen) return d.exitFullscreen(); if(d.webkitFullscreenElement&&d.webkitExitFullscreen){d.webkitExitFullscreen();}})()'
+  ).catch(() => {});
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 800, minHeight: 540,
@@ -505,7 +527,26 @@ function createWindow() {
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type !== 'keyDown') return;
     const devtools = (input.control || input.meta) && input.shift && String(input.key).toLowerCase() === 'i';
-    if (devtools || (input.key === 'F12' && process.env.GIFLIB_DEVTOOLS)) { _e.preventDefault(); win.webContents.toggleDevTools(); }
+    if (devtools || (input.key === 'F12' && process.env.GIFLIB_DEVTOOLS)) { _e.preventDefault(); win.webContents.toggleDevTools(); return; }
+    if (input.control || input.meta || input.alt) return;
+    const key = String(input.key);
+    if (key === 'F11') {
+      _e.preventDefault();
+      const next = !windowIsFullscreen();
+      setWindowFullscreen(next);
+      if (!next) exitHtmlFullscreenInPage();
+      return;
+    }
+    if (key === 'Escape') {
+      const was = windowIsFullscreen();
+      if (was) {
+        _e.preventDefault();
+        setWindowFullscreen(false);
+      }
+      exitHtmlFullscreenInPage();
+      // Avisa o renderer: se a janela estava em tela cheia, o Esc só sai dela (não fecha o visualizador).
+      try { win.webContents.send('input:escape', { windowWasFullscreen: was }); } catch {}
+    }
   });
   win.webContents.on('console-message', (ev) => {
     const level = ev && typeof ev.level === 'string' ? ev.level : '';

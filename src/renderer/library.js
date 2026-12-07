@@ -22,6 +22,7 @@ export class Library {
     this.favorites = new Set();
     this.selected = new Set();
     this.focused = 0;
+    this.externalPause = false;
 
     this.io = new IntersectionObserver((entries) => this.onIntersect(entries), { root: scrollEl, rootMargin: '120px 0px 120px 0px', threshold: 0 });
     this.released = 0; this.trimTimer = 0;
@@ -183,6 +184,33 @@ export class Library {
       const row = this.rows[r];
       for (const it of row.items) if (!this.rendered.has(it.i)) this.createTile(it, row);
     }
+    // Ativa na hora, sem esperar o IntersectionObserver (ele só notifica no próximo
+    // ciclo de layout). Observar o tile antes de inseri-lo no DOM gerava um
+    // callback "não visível" que deixava GIFs da tela parados.
+    this.syncVisibleTiles();
+    this.scheduleVisibilitySync();
+  }
+
+  // Mesma margem do IntersectionObserver / do teste e2e, com 1 px contra subpixels.
+  tileVisible(el) {
+    const sc = this.scrollEl.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const m = 120;
+    return r.bottom > sc.top - m - 1 && r.top < sc.bottom + m + 1;
+  }
+  syncTileVisibility(el) {
+    if (!el || !el._img) return;
+    if (this.rendered.get(+el.dataset.i) !== el) return;
+    const vis = this.tileVisible(el);
+    el._visible = vis;
+    if (this.paused) { this.deactivate(el); return; }
+    if (vis && (!this.hoverOnly || this.hovered === el)) this.activate(el);
+    else this.deactivate(el);
+  }
+  syncVisibleTiles() { for (const el of this.rendered.values()) this.syncTileVisibility(el); }
+  scheduleVisibilitySync() {
+    if (this._visRaf) return;
+    this._visRaf = requestAnimationFrame(() => { this._visRaf = 0; this.syncVisibleTiles(); });
   }
 
   createTile(it, row) {
@@ -216,7 +244,6 @@ export class Library {
       el.appendChild(fav);
       const th = this.thumbs.get(item.path);
       if (th) { this.thumbs.delete(item.path); this.thumbs.set(item.path, th); img.dataset.mode = 'thumb'; img.src = th; }
-      this.io.observe(el);
       el.addEventListener('mouseenter', () => {
         this.hovered = el;
         if (this.hoverOnly && !this.paused && el._visible) {
@@ -235,6 +262,10 @@ export class Library {
     this.syncFav(el);
     this.canvasEl.appendChild(el);
     this.rendered.set(it.i, el);
+    if (item.valid && el._img) {
+      this.io.observe(el);
+      this.syncTileVisibility(el);
+    }
   }
 
   destroyTile(i, el) {
@@ -250,12 +281,9 @@ export class Library {
   onIntersect(entries) {
     for (const e of entries) {
       const el = e.target;
-      el._visible = e.isIntersecting;
-      if (e.isIntersecting && !this.paused) {
-        if (this.hoverOnly) {
-          if (this.hovered === el) this.activate(el); else this.deactivate(el);
-        } else this.activate(el);
-      } else this.deactivate(el);
+      // ignora tiles já removidos ou trocados (callback atrasado)
+      if (this.rendered.get(+el.dataset.i) !== el) continue;
+      this.syncTileVisibility(el);
     }
   }
 

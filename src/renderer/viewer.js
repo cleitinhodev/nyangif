@@ -9,8 +9,8 @@ const FRAME_BUDGET = 320 * 1024 * 1024;
 const MIN_SCALE = 0.02, MAX_SCALE = 40;
 
 export class Viewer {
-  constructor(api, { onClose, onFav, isFav }) {
-    this.api = api; this.onClose = onClose; this.onFav = onFav; this.isFav = isFav;
+  constructor(api, { onClose, onFav, isFav, onEscape }) {
+    this.api = api; this.onClose = onClose; this.onFav = onFav; this.isFav = isFav; this.onEscape = onEscape;
     this.root = $('#viewer'); this.stage = $('#vStage'); this.canvas = $('#vCanvas'); this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.slider = $('#vSlider'); this.counter = $('#vCounter'); this.playBtn = $('#vPlay');
     this.list = []; this.index = 0; this.token = 0;
@@ -400,10 +400,13 @@ export class Viewer {
   onKey(e) {
     if (!this.isOpen) return;
     if (e.ctrlKey && e.key.toLowerCase() !== 's') return;
-    if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
-    const k = e.key; let handled = true;
+    const k = e.key;
+    const typing = e.target && /input|textarea|select/i.test(e.target.tagName);
+    // Esc e F11 valem mesmo com o foco no slider, nos botões ou num campo de recorte.
+    if (typing && k !== 'Escape' && k !== 'F11') return;
+    let handled = true;
     switch (k) {
-      case 'Escape': this.close(); break;
+      case 'Escape': if (this.onEscape) this.onEscape(); else this.close(); break;
       case ' ': case 'k': this.togglePlay(); break;
       case 'ArrowLeft': this.step(-1); break;
       case 'ArrowRight': this.step(1); break;
