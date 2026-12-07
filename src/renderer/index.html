@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' gifapp: blob: data:; connect-src gifapp: blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' gifapp: blob: data:; media-src 'self' gifapp: blob:; font-src 'self'; connect-src gifapp: blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NyanGIF</title>
   <link rel="icon" type="image/png" sizes="16x16" href="../assets/icons/icon-16.png">
@@ -59,6 +59,7 @@
         <option value="size-asc" data-i18n="sortSizeAsc">Menor tamanho</option>
         <option value="duration-desc" data-i18n="sortDurationDesc">Maior duração</option>
         <option value="res-desc" data-i18n="sortResDesc">Maior resolução</option>
+        <option value="rating-desc" data-i18n="sortRating">Melhor avaliação</option>
       </select>
       <label class="size-ctl"><span data-i18n="sizeLabel">Tamanho</span>
         <input type="range" id="rowSize" min="96" max="280" step="8" value="168">
@@ -66,6 +67,18 @@
       <label class="chk compact"><input type="checkbox" id="libRecursive"><span data-i18n="subfolders">Subpastas</span></label>
       <button type="button" id="btnCompare" class="ghost" data-i18n="compare">Comparar</button>
       <button type="button" id="btnCopy" class="ghost" data-i18n="copyTo">Copiar para pasta…</button>
+      <button type="button" id="btnSlideshow" class="ghost"><svg class="i"><use href="#i-slides"/></svg><span data-i18n="slideshow">Apresentação</span></button>
+      <div class="menu-wrap">
+        <button type="button" id="btnTools" class="ghost" aria-haspopup="menu"><span data-i18n="toolsMenu">Ferramentas</span> ▾</button>
+        <div id="toolsMenu" class="ctx dropdown hidden" role="menu">
+          <button type="button" data-act="web" data-i18n="webImport">Importar da Web…</button>
+          <button type="button" data-act="ai" data-i18n="aiTools">Ferramentas de IA…</button>
+          <button type="button" data-act="create-images" data-i18n="createFromImages">Criar a partir de imagens…</button>
+          <button type="button" data-act="create-video" data-i18n="createFromVideo">Criar a partir de vídeo…</button>
+          <button type="button" data-act="merge" data-i18n="mergeSelected">Juntar selecionados…</button>
+          <button type="button" data-act="trash" data-i18n="trashOpen">Lixeira…</button>
+        </div>
+      </div>
     </header>
     <div id="advSearch" class="adv-search hidden neon-panel">
       <label><span data-i18n="searchSize">Tamanho (KB)</span>
@@ -84,6 +97,16 @@
         <button type="button" id="sideAll" class="side-link active" data-i18n="filterAll">Toda a biblioteca</button>
         <button type="button" id="sideFav" class="side-link" data-i18n="filterFavorites">Só favoritos</button>
         <button type="button" id="sideDup" class="side-link" data-i18n="detectDuplicates">Detectar duplicados</button>
+        <button type="button" id="sideTrash" class="side-link"><span data-i18n="trashOpen">Lixeira…</span> <span id="trashCount" class="badge hidden"></span></button>
+        <h3 data-i18n="ratingFilter">Avaliação</h3>
+        <select id="minRating" class="full">
+          <option value="0" data-i18n="ratingAny">Qualquer avaliação</option>
+          <option value="1">★ +</option><option value="2">★★ +</option><option value="3">★★★ +</option><option value="4">★★★★ +</option><option value="5">★★★★★</option>
+          <option value="-1" data-i18n="ratingNone">Sem avaliação</option>
+        </select>
+        <h3 data-i18n="colorFilter">Cor</h3>
+        <div id="colorFilter" class="swatches" role="group"></div>
+        <p id="colorProgress" class="muted small hidden"></p>
         <h3 data-i18n="shortcuts">Atalhos</h3>
         <ul id="shortcutList"></ul>
         <button type="button" id="btnPin" class="ghost" data-i18n="addShortcut">Fixar pasta atual</button>
@@ -97,6 +120,10 @@
         </div>
         <h3 data-i18n="settings">Configurações</h3>
         <label class="chk"><input type="checkbox" id="hoverOnly"><span data-i18n="hoverOnly">Prévia só no hover</span></label>
+        <label class="chk"><input type="checkbox" id="watchFolder"><span data-i18n="watchFolder">Monitorar esta pasta</span></label>
+        <label class="chk"><input type="checkbox" id="autoUpdate"><span data-i18n="autoUpdate">Atualização automática</span></label>
+        <p id="updateNote" class="muted small"></p>
+        <button type="button" id="btnCheckUpdates" class="ghost" data-i18n="checkUpdates">Verificar atualizações</button>
         <label class="field"><span data-i18n="theme">Tema</span>
           <select id="themeSel">
             <option value="dark" data-i18n="themeDark">Escuro</option>
@@ -125,6 +152,7 @@
       <span id="vPos" class="muted"></span>
       <span id="vMeta" class="muted"></span>
       <button type="button" id="vFav" title="Favorito">★</button>
+      <span id="vRating" class="stars" role="radiogroup"></span>
       <span class="spacer"></span>
       <button type="button" id="vZoomOut">−</button>
       <button type="button" id="vZoomLabel">100%</button>
@@ -133,6 +161,9 @@
       <button type="button" id="v100" data-i18n="actualSize">100%</button>
       <button type="button" id="vFs" data-i18n="fullscreen">Tela cheia</button>
       <button type="button" id="vReveal" data-i18n="reveal">Mostrar na pasta</button>
+      <button type="button" id="vCopy" class="icon-btn"><svg class="i"><use href="#i-copy"/></svg></button>
+      <button type="button" id="vAi" data-i18n="aiShort">IA</button>
+      <button type="button" id="vTrash" class="icon-btn danger"><svg class="i"><use href="#i-trash"/></svg></button>
     </header>
     <div id="vStage" class="stage">
       <canvas id="vCanvas"></canvas>
@@ -143,19 +174,24 @@
       <button type="button" id="vFrameBack">⟨</button>
       <button type="button" id="vPlay" data-i18n="pause">Pausar</button>
       <button type="button" id="vFrameFwd">⟩</button>
-      <input type="range" id="vSlider" min="0" max="0" value="0">
+      <button type="button" id="vMode" class="mode-btn">→</button>
+      <span class="slider-wrap"><span id="vRangeBand" class="range-band hidden"></span><input type="range" id="vSlider" min="0" max="0" value="0"></span>
+      <button type="button" id="vLoopA" class="loop-btn">A</button>
+      <button type="button" id="vLoopB" class="loop-btn">B</button>
+      <button type="button" id="vLoopClear" class="loop-btn hidden">×</button>
       <span id="vCounter" class="muted"></span>
       <button type="button" id="vSlower">−</button>
       <button type="button" id="vSpeed">1×</button>
       <button type="button" id="vFaster">+</button>
       <button type="button" id="vExport" data-i18n="exportFrame">Exportar quadro</button>
+      <button type="button" id="vCopyFrame" data-i18n="copyFrame">Copiar quadro</button>
       <button type="button" id="vExtract" data-i18n="extractFrames">Extrair quadros</button>
       <button type="button" id="vCrop" data-i18n="crop">Cortar</button>
       <span id="cropLabs" class="hidden crop-labs">
         <label><span data-i18n="cropStart">Quadro inicial</span> <input type="number" id="cropStart" min="1" value="1"></label>
         <label><span data-i18n="cropEnd">Quadro final</span> <input type="number" id="cropEnd" min="1" value="1"></label>
       </span>
-      <button type="button" id="vExportEdit" data-i18n="exportEdited">Exportar GIF editado</button>
+      <button type="button" id="vExportEdit" data-i18n="exportEdited">Exportar editado…</button>
       <button type="button" id="vToWebp" data-i18n="convertWebp">Converter para WebP</button>
       <button type="button" id="vToMp4" data-i18n="convertMp4">Converter para MP4</button>
     </footer>
@@ -186,6 +222,227 @@
       <button type="button" id="aboutClose" data-i18n="close">Fechar</button>
     </div>
   </div>
+
+  <section id="slideshow" class="screen slideshow hidden" aria-label="slideshow">
+    <div id="ssStage" class="ss-stage"><img id="ssA" alt="" class="ss-img"><img id="ssB" alt="" class="ss-img"></div>
+    <div class="ss-bar neon-bar">
+      <button type="button" id="ssPrev">⟨</button>
+      <button type="button" id="ssPlay"></button>
+      <button type="button" id="ssNext">⟩</button>
+      <span id="ssName" class="ss-name"></span>
+      <span id="ssPos" class="muted"></span>
+      <span class="spacer"></span>
+      <label class="field-inline"><span data-i18n="ssInterval">Intervalo</span>
+        <select id="ssInterval"><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="ssWait"><span data-i18n="ssWaitLoop">Esperar a animação terminar</span></label>
+      <label class="chk"><input type="checkbox" id="ssShuffle"><span data-i18n="ssShuffle">Aleatório</span></label>
+      <button type="button" id="ssFs" data-i18n="fullscreen">Tela cheia</button>
+      <button type="button" id="ssClose" data-i18n="close">Fechar</button>
+    </div>
+    <div class="ss-progress"><div id="ssProg"></div></div>
+  </section>
+
+  <div id="trashDlg" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card neon-panel narrow">
+      <header class="sheet-head"><h2 data-i18n="trashTitle">Lixeira do NyanGIF</h2><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="trashDlg" data-i18n="close">Fechar</button></header>
+      <p class="muted small" data-i18n="trashHint">Arquivos excluídos pelo NyanGIF ficam aqui e podem ser restaurados. "Excluir definitivamente" envia para a Lixeira do sistema.</p>
+      <div class="row-actions">
+        <label class="chk"><input type="checkbox" id="trashAll"><span data-i18n="selectAll">Selecionar tudo</span></label>
+        <span class="spacer"></span>
+        <button type="button" id="trashRestore" class="primary" data-i18n="restore">Restaurar</button>
+        <button type="button" id="trashPurge" class="danger-btn" data-i18n="deleteForever">Excluir definitivamente</button>
+        <button type="button" id="trashEmpty" class="ghost" data-i18n="emptyTrash">Esvaziar lixeira</button>
+      </div>
+      <ul id="trashList" class="trash-list"></ul>
+      <p id="trashEmptyMsg" class="muted hidden" data-i18n="trashEmpty">A lixeira está vazia.</p>
+    </div>
+  </div>
+
+  <div id="editDlg" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card neon-panel">
+      <header class="sheet-head"><h2 data-i18n="editTitle">Exportar animação editada</h2><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="editDlg" data-i18n="close">Fechar</button></header>
+      <div class="edit-grid">
+        <div class="edit-preview"><canvas id="edPreview"></canvas><p id="edSummary" class="muted small"></p></div>
+        <div class="edit-form">
+          <fieldset><legend data-i18n="edOutput">Saída</legend>
+            <label class="field-inline"><span data-i18n="format">Formato</span><select id="edFormat"><option value="gif">GIF</option><option value="webp">WebP animado</option></select></label>
+            <label class="field-inline"><span data-i18n="edRange">Quadros</span><input type="number" id="edFrom" min="1" value="1"> – <input type="number" id="edTo" min="1" value="1"></label>
+            <label class="field-inline"><span data-i18n="edScale">Escala</span><input type="range" id="edScale" min="10" max="200" step="5" value="100"><output id="edScaleOut">100%</output></label>
+            <label class="chk"><input type="checkbox" id="edApplyMode" checked><span data-i18n="edApplyMode">Aplicar velocidade e modo de reprodução</span></label>
+            <label class="chk"><input type="checkbox" id="edApplyCrop" checked><span data-i18n="edApplyCrop">Aplicar o recorte</span></label>
+          </fieldset>
+          <fieldset><legend data-i18n="edOptimize">Otimizar</legend>
+            <label class="field-inline gif-only"><span data-i18n="edColors">Cores</span><input type="range" id="edColors" min="2" max="256" step="1" value="256"><output id="edColorsOut">256</output></label>
+            <label class="chk gif-only"><input type="checkbox" id="edLossy"><span data-i18n="edLossy">Paleta com perdas (arquivo menor)</span></label>
+            <label class="field-inline webp-only"><span data-i18n="edQuality">Qualidade</span><input type="range" id="edQuality" min="10" max="100" step="1" value="82"><output id="edQualityOut">82</output></label>
+            <label class="chk webp-only"><input type="checkbox" id="edLossless"><span data-i18n="edLossless">Sem perdas</span></label>
+            <label class="chk"><input type="checkbox" id="edDedupe" checked><span data-i18n="edDedupe">Remover quadros repetidos</span></label>
+          </fieldset>
+          <fieldset><legend data-i18n="edCaption">Legenda</legend>
+            <textarea id="edText" rows="2" data-i18n-placeholder="edTextPh" placeholder="Texto da legenda (opcional)"></textarea>
+            <div class="row-wrap">
+              <label class="field-inline"><span data-i18n="edFont">Fonte</span><select id="edFont">
+                <option value='Impact, "Arial Black", sans-serif'>Impact</option><option value='"Arial Black", Arial, sans-serif'>Arial Black</option>
+                <option value='"Segoe UI", "Noto Sans", sans-serif'>Segoe UI</option><option value='"Comic Sans MS", "Comic Neue", cursive'>Comic Sans</option>
+                <option value='Georgia, "Times New Roman", serif'>Georgia</option><option value='Consolas, "DejaVu Sans Mono", monospace'>Consolas</option>
+                <option value='"Yu Gothic", "Meiryo", "Noto Sans CJK JP", sans-serif'>Yu Gothic</option></select></label>
+              <label class="field-inline"><span data-i18n="edSize">Tamanho</span><input type="range" id="edSize" min="3" max="30" value="10"><output id="edSizeOut">10%</output></label>
+            </div>
+            <div class="row-wrap">
+              <label class="field-inline"><span data-i18n="edColor">Cor</span><input type="color" id="edColor" value="#ffffff"></label>
+              <label class="field-inline"><span data-i18n="edOutline">Contorno</span><input type="color" id="edOutlineColor" value="#000000"><input type="range" id="edOutline" min="0" max="12" value="3"></label>
+              <label class="field-inline"><span data-i18n="edPosition">Posição</span><select id="edPos"><option value="bottom" data-i18n="posBottom">Embaixo</option><option value="middle" data-i18n="posMiddle">Meio</option><option value="top" data-i18n="posTop">Em cima</option></select></label>
+            </div>
+          </fieldset>
+          <div class="row-actions">
+            <div id="edProgress" class="progress hidden"><div></div></div>
+            <span class="spacer"></span>
+            <button type="button" id="edCancel" class="ghost hidden" data-i18n="cancel">Cancelar</button>
+            <button type="button" id="edGo" class="primary" data-i18n="exportGo">Exportar…</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="createDlg" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card neon-panel">
+      <header class="sheet-head"><h2 data-i18n="createTitle">Criar animação</h2><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="createDlg" data-i18n="close">Fechar</button></header>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab" data-tab="images" data-i18n="tabImages">De imagens</button>
+        <button type="button" class="tab" data-tab="video" data-i18n="tabVideo">De vídeo</button>
+        <button type="button" class="tab" data-tab="merge" data-i18n="tabMerge">Juntar animações</button>
+      </nav>
+      <div class="tab-body" data-body="images">
+        <div class="row-actions"><button type="button" id="crPick" data-i18n="pickImages">Escolher imagens…</button><span id="crCount" class="muted"></span></div>
+        <ol id="crList" class="file-list"></ol>
+        <div class="row-wrap">
+          <label class="field-inline"><span data-i18n="crDelay">Duração de cada quadro (ms)</span><input type="number" id="crDelay" min="20" max="10000" step="10" value="200"></label>
+          <label class="field-inline"><span data-i18n="crWidth">Largura máxima (px)</span><input type="number" id="crWidth" min="16" max="4096" value="640"></label>
+        </div>
+      </div>
+      <div class="tab-body" data-body="video">
+        <p id="vdFfmpeg" class="note"></p>
+        <div class="row-actions"><button type="button" id="vdPick" data-i18n="pickVideo">Escolher vídeo…</button><span id="vdInfo" class="muted"></span></div>
+        <div class="row-wrap">
+          <label class="field-inline"><span data-i18n="vdStart">Início (s)</span><input type="number" id="vdStart" min="0" step="0.1" value="0"></label>
+          <label class="field-inline"><span data-i18n="vdDuration">Duração (s)</span><input type="number" id="vdDur" min="0.1" step="0.1" value="5"></label>
+          <label class="field-inline"><span>FPS</span><input type="number" id="vdFps" min="1" max="50" value="15"></label>
+          <label class="field-inline"><span data-i18n="crWidth">Largura máxima (px)</span><input type="number" id="vdWidth" min="16" max="4096" value="480"></label>
+        </div>
+      </div>
+      <div class="tab-body" data-body="merge">
+        <p class="muted small" data-i18n="mergeHint">Selecione 2 ou mais itens na biblioteca com Ctrl+clique. Eles serão juntados na ordem da seleção.</p>
+        <ol id="mgList" class="file-list"></ol>
+        <label class="field-inline"><span data-i18n="mgSize">Tamanho</span><select id="mgSize"><option value="first" data-i18n="mgFirst">Igual ao primeiro</option><option value="largest" data-i18n="mgLargest">Igual ao maior</option></select></label>
+      </div>
+      <div class="row-wrap">
+        <label class="field-inline"><span data-i18n="format">Formato</span><select id="crFormat"><option value="gif">GIF</option><option value="webp">WebP animado</option></select></label>
+        <label class="field-inline gif-only"><span data-i18n="edColors">Cores</span><input type="number" id="crColors" min="2" max="256" value="256"></label>
+        <label class="field-inline webp-only"><span data-i18n="edQuality">Qualidade</span><input type="number" id="crQuality" min="10" max="100" value="80"></label>
+      </div>
+      <div class="row-actions">
+        <div id="crProgress" class="progress hidden"><div></div></div><span id="crStatus" class="muted small"></span>
+        <span class="spacer"></span>
+        <button type="button" id="crCancel" class="ghost hidden" data-i18n="cancel">Cancelar</button>
+        <button type="button" id="crGo" class="primary" data-i18n="createGo">Criar…</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="webDlg" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card neon-panel wide">
+      <header class="sheet-head"><h2 data-i18n="webTitle">Importar da Web</h2><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="webDlg" data-i18n="close">Fechar</button></header>
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab" data-tab="page" data-i18n="tabSingle">Link único</button>
+        <button type="button" class="tab" data-tab="batch" data-i18n="tabBatch">Download em lote</button>
+      </nav>
+      <div class="dest-row">
+        <span data-i18n="saveIn">Salvar em:</span> <strong id="webDest"></strong>
+        <button type="button" id="webDestLib" class="ghost" data-i18n="currentLibrary">Biblioteca atual</button>
+        <button type="button" id="webDestPick" class="ghost" data-i18n="chooseFolder">Escolher pasta…</button>
+        <label class="chk"><input type="checkbox" id="webSub"><span data-i18n="webSubfolder">Subpasta com o título da página</span></label>
+        <label class="chk"><input type="checkbox" id="webRender"><span data-i18n="webRender">Renderizar a página</span></label>
+        <span class="muted small" data-i18n="webRenderHint">(para sites que carregam as imagens por script; abre o site numa janela oculta e isolada)</span>
+      </div>
+      <div class="tab-body" data-body="page">
+        <form id="webForm" class="url-row"><input type="url" id="webUrl" data-i18n-placeholder="webUrlPh" placeholder="Cole o link da página ou do GIF/WebP" autocomplete="off" spellcheck="false"><button type="submit" id="webScan" class="primary" data-i18n="webMap">Mapear</button><button type="button" id="webStop" class="ghost hidden" data-i18n="cancel">Cancelar</button></form>
+        <p id="webStatus" class="muted small"></p>
+        <div class="row-actions">
+          <label class="chk"><input type="checkbox" id="webSelAll"><span data-i18n="selectAll">Selecionar tudo</span></label>
+          <label class="chk"><input type="checkbox" id="webOnlyAnim"><span data-i18n="webOnlyAnimated">Só animados</span></label>
+          <label class="field-inline"><span data-i18n="webPreviewSize">Prévia</span><input type="range" id="webThumb" min="90" max="260" step="10" value="150"></label>
+          <span class="spacer"></span>
+          <button type="button" id="webSaveSel" class="primary" data-i18n="webDownloadSel">Baixar selecionados</button>
+          <button type="button" id="webSaveAll" data-i18n="webDownloadAll">Baixar todos</button>
+        </div>
+        <div id="webGrid" class="web-grid"></div>
+      </div>
+      <div class="tab-body" data-body="batch">
+        <div id="batchResume" class="note hidden"><span id="batchResumeText"></span> <button type="button" id="batchResumeBtn" class="primary" data-i18n="resume">Retomar</button> <button type="button" id="batchDiscard" class="ghost" data-i18n="discard">Descartar</button></div>
+        <nav class="tabs small" role="tablist">
+          <button type="button" class="tab" data-mode="list" data-i18n="batchList">Lista</button>
+          <button type="button" class="tab" data-mode="sequence" data-i18n="batchSequence">Sequência</button>
+        </nav>
+        <div class="mode-body" data-mode-body="list">
+          <textarea id="batchText" rows="6" spellcheck="false" data-i18n-placeholder="batchListPh" placeholder="Um link por linha (páginas ou arquivos .gif/.webp). Também aceita links separados por ; ou espaço."></textarea>
+        </div>
+        <div class="mode-body" data-mode-body="sequence">
+          <input type="text" id="seqUrl" spellcheck="false" data-i18n-placeholder="seqPh" placeholder="https://site.com/galeria/{n}">
+          <div class="row-wrap">
+            <label class="field-inline"><span data-i18n="seqType">Tipo</span><select id="seqType"><option value="num" data-i18n="seqNumbers">Números</option><option value="alpha" data-i18n="seqLetters">Letras</option></select></label>
+            <label class="field-inline"><span data-i18n="seqFrom">De</span><input type="text" id="seqFrom" value="1" size="5"></label>
+            <label class="field-inline"><span data-i18n="seqTo">Até</span><input type="text" id="seqTo" value="10" size="5"></label>
+            <label class="field-inline num-only"><span data-i18n="seqStep">Passo</span><input type="number" id="seqStep" min="1" value="1"></label>
+            <label class="field-inline num-only"><span data-i18n="seqPad">Dígitos</span><input type="number" id="seqPad" min="0" max="8" value="0"></label>
+          </div>
+        </div>
+        <p id="batchPreview" class="muted small mono"></p>
+        <div class="row-wrap">
+          <label class="field-inline"><span data-i18n="batchNaming">Nomes</span><select id="batchNaming"><option value="original" data-i18n="namingOriginal">Nome original</option><option value="numbered" data-i18n="namingNumbered">Número do link + nome</option></select></label>
+          <span class="spacer"></span>
+          <button type="button" id="batchStart" class="primary" data-i18n="batchStart">Baixar lote</button>
+          <button type="button" id="batchCancel" class="ghost hidden" data-i18n="cancel">Cancelar</button>
+          <button type="button" id="batchOpen" class="ghost hidden"><svg class="i"><use href="#i-folder"/></svg> <span data-i18n="openFolder">Abrir pasta</span></button>
+        </div>
+        <div id="batchBar" class="progress hidden"><div></div></div>
+        <p id="batchStatus" class="muted small"></p>
+        <table id="batchTable" class="batch-table hidden"><thead><tr><th>#</th><th>URL</th><th data-i18n="status">Status</th><th data-i18n="found">Encontrados</th><th data-i18n="saved">Salvos</th></tr></thead><tbody></tbody></table>
+        <div id="batchFails" class="fails hidden"><h3 data-i18n="failures">Falhas</h3><ol></ol><button type="button" id="batchRetry" data-i18n="retryFailed">Tentar de novo as falhas</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="aiDlg" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-card neon-panel wide">
+      <header class="sheet-head"><h2 data-i18n="aiTitle">Ferramentas de IA</h2><span id="aiFile" class="muted"></span><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="aiDlg" data-i18n="close">Fechar</button></header>
+      <p class="muted small" data-i18n="aiIntro">As ferramentas rodam no seu computador (GPU via Vulkan). Na primeira vez, o programa é baixado do GitHub oficial do projeto e conferido (SHA-256).</p>
+      <div class="ai-tools">
+        <label class="ai-card"><input type="radio" name="aiTool" value="rife" checked><div><strong data-i18n="aiRife">Interpolação de quadros (RIFE)</strong><p class="muted small" data-i18n="aiRifeDesc">Cria quadros intermediários: a animação fica mais fluida. Os tempos de cada quadro são divididos.</p>
+          <label class="field-inline"><span data-i18n="aiFactor">Fator</span><select id="aiFactor"><option value="2">2×</option><option value="4">4×</option></select></label></div></label>
+        <label class="ai-card"><input type="radio" name="aiTool" value="realesrgan"><div><strong data-i18n="aiEsrgan">Aumentar resolução (Real-ESRGAN)</strong><p class="muted small" data-i18n="aiEsrganDesc">Aumenta a resolução e a nitidez. Modelo anime (rápido) ou geral (fotos).</p>
+          <label class="field-inline"><span data-i18n="aiModel">Modelo</span><select id="aiModel"><option value="anime" data-i18n="aiModelAnime">Anime / desenho</option><option value="general" data-i18n="aiModelGeneral">Geral (4×)</option></select></label>
+          <label class="field-inline"><span data-i18n="edScale">Escala</span><select id="aiScale"><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div></label>
+        <label class="ai-card"><input type="radio" name="aiTool" value="waifu2x"><div><strong data-i18n="aiWaifu">Aumentar resolução (waifu2x)</strong><p class="muted small" data-i18n="aiWaifuDesc">2× com redução de ruído, ideal para arte/anime.</p>
+          <label class="field-inline"><span data-i18n="aiNoise">Ruído</span><select id="aiNoise"><option value="-1">—</option><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label></div></label>
+      </div>
+      <div id="aiInstall" class="note"></div>
+      <div class="row-actions">
+        <label class="field-inline"><span data-i18n="format">Formato</span><select id="aiFormat"><option value="gif">GIF</option><option value="webp">WebP animado</option></select></label>
+        <div id="aiProgress" class="progress hidden"><div></div></div>
+        <span id="aiStatus" class="muted small"></span>
+        <span class="spacer"></span>
+        <button type="button" id="aiCancel" class="ghost hidden" data-i18n="cancel">Cancelar</button>
+        <button type="button" id="aiGo" class="primary" data-i18n="aiProcess">Processar</button>
+      </div>
+      <div id="aiResult" class="ai-result hidden">
+        <figure><figcaption data-i18n="before">Antes</figcaption><img id="aiBefore" alt=""></figure>
+        <figure><figcaption data-i18n="after">Depois</figcaption><img id="aiAfter" alt=""></figure>
+        <div class="row-actions"><span id="aiResultInfo" class="muted small"></span><span class="spacer"></span><button type="button" id="aiDiscard" class="ghost" data-i18n="discard">Descartar</button><button type="button" id="aiSave" class="primary" data-i18n="saveAs">Salvar…</button></div>
+      </div>
+    </div>
+  </div>
   <div id="ctx" class="ctx hidden"></div>
   <div id="toast" class="toast hidden"></div>
   <div id="fsBanner" class="fs-banner hidden" role="status" aria-live="polite"></div>
@@ -196,6 +453,9 @@
     <symbol id="i-fs" viewBox="0 0 24 24"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm0-4h2V7h3V5H5v5h2zm10 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></symbol>
     <symbol id="i-fs-exit" viewBox="0 0 24 24"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path fill="currentColor" d="M10 4H4v16h16V8h-8l-2-4z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path fill="currentColor" d="M8 3h11v13h-2V5H8V3zM5 7h11v14H5V7zm2 2v10h7V9H7z"/></symbol>
+    <symbol id="i-slides" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h18v12H3V5zm2 2v8h14V7H5zm3 12h8v2H8v-2zm2-9l5 2.5-5 2.5v-5z"/></symbol>
   </svg>
   <script type="module" src="app.js"></script>
 </body>

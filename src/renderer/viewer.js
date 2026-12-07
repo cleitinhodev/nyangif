@@ -1,6 +1,5 @@
-import { $, fmtSize, sleep, toast, mimeOf } from './util.js';
+import { $, fmtSize, sleep, toast, mimeOf, isTyping } from './util.js';
 import { t, fmtSpeed } from './i18n.js';
-import { GIFEncoder, quantize, applyPalette } from './vendor/gifenc.js';
 import { openFrameSource, probeNative } from './framesource.js';
 import { log, errInfo } from './log.js';
 
@@ -9,8 +8,10 @@ const FRAME_BUDGET = 320 * 1024 * 1024;
 const MIN_SCALE = 0.02, MAX_SCALE = 40;
 
 export class Viewer {
-  constructor(api, { onClose, onFav, isFav, onEscape }) {
+  constructor(api, { onClose, onFav, isFav, onEscape, getRating, onRate, onTrash, onAi, onExportEdited }) {
     this.api = api; this.onClose = onClose; this.onFav = onFav; this.isFav = isFav; this.onEscape = onEscape;
+    this.getRating = getRating; this.onRate = onRate; this.onTrash = onTrash; this.onAi = onAi; this.onExportEdited = onExportEdited;
+    this.mode = 'forward'; this.ppDir = 1; this.loopA = null; this.loopB = null;
     this.root = $('#viewer'); this.stage = $('#vStage'); this.canvas = $('#vCanvas'); this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.slider = $('#vSlider'); this.counter = $('#vCounter'); this.playBtn = $('#vPlay');
     this.list = []; this.index = 0; this.token = 0;
@@ -41,6 +42,21 @@ export class Viewer {
     on('#vToWebp', () => this.convert('webp'));
     on('#vToMp4', () => this.convert('mp4'));
     on('#vCrop', () => this.toggleCrop());
+    on('#vMode', () => this.cycleMode());
+    on('#vLoopA', () => this.setLoopPoint('a'));
+    on('#vLoopB', () => this.setLoopPoint('b'));
+    on('#vLoopClear', () => this.clearLoop());
+    on('#vCopy', () => this.copyFile());
+    on('#vCopyFrame', () => this.copyFrame());
+    on('#vTrash', () => this.trash());
+    on('#vAi', () => this.onAi && this.item && this.onAi(this.item));
+    const stars = $('#vRating');
+    for (let k = 1; k <= 5; k++) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = '★'; b.dataset.v = k;
+      b.setAttribute('role', 'radio');
+      b.addEventListener('click', () => { if (!this.item || !this.onRate) return; const cur = this.getRating ? this.getRating(this.item) : 0; this.onRate(this.item, cur === k ? 0 : k); this.syncRating(); });
+      stars.appendChild(b);
+    }
     this.slider.addEventListener('input', () => this.seek(+this.slider.value));
     new ResizeObserver(() => { if (this.isOpen) { this.applyFit(); this.syncCropBox(); } }).observe(this.stage);
     this.stage.addEventListener('wheel', (e) => {
@@ -112,13 +128,14 @@ export class Viewer {
     const token = ++this.token;
     this.stopPlayback(); this.cleanup();
     this.index = index; this.idx = 0; this.crop = null; this.cropping = false;
+    this.loopA = null; this.loopB = null; this.ppDir = 1;
     $('#vCropBox').classList.add('hidden'); $('#cropLabs').classList.add('hidden');
     const item = this.item;
     $('#vName').textContent = item.name;
     $('#vMeta').textContent = `${item.w}×${item.h} px · ${fmtSize(item.size)}` + (item.duration ? ` · ${(item.duration / 1000).toFixed(2)}s` : '');
     $('#vPos').textContent = `${index + 1} / ${this.list.length}`;
     $('#vPrevGif').disabled = !this.hasValid(-1); $('#vNextGif').disabled = !this.hasValid(1);
-    this.syncFavBtn();
+    this.syncFavBtn(); this.syncRating();
     this.canvas.style.visibility = 'hidden';
     this.msg(t('loadingGif'));
     this.updateUi();
@@ -143,6 +160,7 @@ export class Viewer {
       await this.show(0);
       if (token !== this.token) return;
       this.updateUi();
+      this.syncLoopUi(); this.syncModeUi();
       if (this.n > 1) this.play();
       if (src.kind !== 'native' && /\.gif$/i.test(item.path)) setTimeout(() => probeNative(this.api, item.path, log), 2500);
     } catch (err) {
@@ -158,6 +176,100 @@ export class Viewer {
   hasValid(d) { for (let i = this.index + d; i >= 0 && i < this.list.length; i += d) if (this.list[i].valid) return true; return false; }
   msg(txt) { const m = $('#vMsg'); m.textContent = txt; m.classList.toggle('hidden', !txt); }
   syncFavBtn() { $('#vFav').classList.toggle('on', !!(this.isFav && this.item && this.isFav(this.item))); }
+  syncRating() {
+    const r = this.item && this.getRating ? this.getRating(this.item) : 0;
+    $('#vRating').querySelectorAll('button').forEach((b) => { const on = +b.dataset.v <= r; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(+b.dataset.v === r)); b.title = t('rateN').replace('{n}', b.dataset.v); });
+  }
+
+  // ---- modo de reprodução (normal / reverso / vai-e-volta) e intervalo A–B ----
+  range() {
+    const last = Math.max(0, this.n - 1);
+    let lo = this.loopA == null ? 0 : this.loopA, hi = this.loopB == null ? last : this.loopB;
+    lo = Math.max(0, Math.min(last, lo)); hi = Math.max(0, Math.min(last, hi));
+    return lo <= hi ? [lo, hi] : [hi, lo];
+  }
+  nextIndex(i, peek = false) {
+    const [lo, hi] = this.range();
+    if (hi <= lo) return lo;
+    if (i < lo || i > hi) return this.mode === 'reverse' ? hi : lo;
+    if (this.mode === 'forward') return i >= hi ? lo : i + 1;
+    if (this.mode === 'reverse') return i <= lo ? hi : i - 1;
+    let dir = this.ppDir, n = i + dir;
+    if (n > hi) { dir = -1; n = hi - 1; } else if (n < lo) { dir = 1; n = lo + 1; }
+    if (!peek) this.ppDir = dir;
+    return Math.max(lo, Math.min(hi, n));
+  }
+  cycleMode() {
+    const order = ['forward', 'reverse', 'pingpong'];
+    this.setMode(order[(order.indexOf(this.mode) + 1) % order.length]);
+  }
+  setMode(m) {
+    this.mode = ['forward', 'reverse', 'pingpong'].includes(m) ? m : 'forward'; this.ppDir = this.mode === 'reverse' ? -1 : 1;
+    this.syncModeUi();
+  }
+  syncModeUi() {
+    const b = $('#vMode');
+    b.textContent = this.mode === 'reverse' ? '←' : this.mode === 'pingpong' ? '⇄' : '→';
+    b.title = (this.mode === 'reverse' ? t('modeReverse') : this.mode === 'pingpong' ? t('modePingPong') : t('modeForward')) + ' (R)';
+    b.classList.toggle('loop-on', this.mode !== 'forward');
+  }
+  setLoopPoint(which) {
+    if (this.n < 2) return;
+    if (which === 'a') { this.loopA = this.idx; if (this.loopB != null && this.loopB < this.loopA) this.loopB = null; }
+    else { this.loopB = this.idx; if (this.loopA != null && this.loopA > this.loopB) this.loopA = null; }
+    this.syncLoopUi();
+    toast(t('loopSet').replace('{a}', (this.range()[0] + 1)).replace('{b}', (this.range()[1] + 1)));
+  }
+  clearLoop() { this.loopA = null; this.loopB = null; this.syncLoopUi(); }
+  syncLoopUi() {
+    const has = this.loopA != null || this.loopB != null;
+    $('#vLoopA').classList.toggle('on', this.loopA != null); $('#vLoopB').classList.toggle('on', this.loopB != null);
+    $('#vLoopA').title = t('loopA') + ' (A)'; $('#vLoopB').title = t('loopB') + ' (B)'; $('#vLoopClear').title = t('loopClear') + ' (X)';
+    $('#vLoopClear').classList.toggle('hidden', !has);
+    const band = $('#vRangeBand');
+    if (!has || this.n < 2) { band.classList.add('hidden'); return; }
+    const [lo, hi] = this.range(), last = this.n - 1;
+    band.classList.remove('hidden');
+    // o polegar do slider nativo tem ~16 px: alinha a faixa com o centro dele
+    const thumb = 8, w = this.slider.clientWidth || 1;
+    const x = (i) => thumb + (w - 2 * thumb) * (i / last);
+    band.style.left = (x(lo) - 4) + 'px'; band.style.width = Math.max(8, x(hi) - x(lo) + 8) + 'px';
+  }
+
+  async frameToPng(i) {
+    const f = await this.getFrame(i);
+    const c = document.createElement('canvas'); c.width = f.bitmap.width; c.height = f.bitmap.height;
+    c.getContext('2d').drawImage(f.bitmap, 0, 0);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  async copyFrame() {
+    if (this.n < 1) return;
+    this.pause();
+    try {
+      const r = await this.api.copyImageToClipboard(await this.frameToPng(this.idx));
+      if (r && r.ok) toast(t('frameCopied').replace('{n}', this.idx + 1)); else toast(t('copyFail') + (r && r.error ? ': ' + r.error : ''), true);
+    } catch (e) { toast(t('copyFail') + ': ' + (e.message || e), true); }
+  }
+  async copyFile() {
+    if (!this.item) return;
+    const r = await this.api.copyFilesToClipboard([this.item.path]);
+    if (r && r.ok) toast(t('fileCopied')); else toast(t('copyFail') + (r && r.error ? ': ' + r.error : ''), true);
+  }
+  async trash() {
+    if (!this.item || !this.onTrash) return;
+    const item = this.item;
+    const ok = await this.onTrash([item]);
+    if (!ok) return;
+    // remove da lista do visualizador e segue para o próximo (ou fecha)
+    this.list = this.list.filter((x) => x !== item);
+    if (!this.list.length) { this.close(); return; }
+    let i = Math.min(this.index, this.list.length - 1);
+    while (i < this.list.length && !this.list[i].valid) i++;
+    if (i >= this.list.length) { i = Math.min(this.index, this.list.length) - 1; while (i >= 0 && !this.list[i].valid) i--; }
+    if (i < 0) { this.close(); return; }
+    this.load(i);
+  }
 
   async getFrame(i) {
     const hit = this.cache.get(i);
@@ -188,7 +300,7 @@ export class Viewer {
     this.ctx.drawImage(f.bitmap, 0, 0);
     this.slider.value = i;
     this.counter.textContent = `${t('frameOf')} ${i + 1} / ${this.n} · ${Math.round(f.dur)} ms`;
-    for (let k = 1; k <= 3; k++) if (this.n > 1) this.getFrame((i + k) % this.n).catch(() => {});
+    if (this.n > 1) { let j = i; for (let k = 1; k <= 3; k++) { j = this.nextIndex(j, true); this.getFrame(j).catch(() => {}); } }
     return f;
   }
 
@@ -207,7 +319,7 @@ export class Viewer {
         if (due < now - 250) due = now;
         await sleep(Math.max(0, due - now));
         if (!(this.playing && run === this.runId && token === this.token)) return;
-        this.idx = (this.idx + 1) % this.n;
+        this.idx = this.nextIndex(this.idx);
       }
     })();
   }
@@ -229,7 +341,12 @@ export class Viewer {
     this.slider.disabled = !multi;
     for (const id of ['#vSlower', '#vFaster', '#vSpeed']) $(id).disabled = !multi;
     $('#vSlower').disabled = !multi || this.speed <= SPEEDS[0]; $('#vFaster').disabled = !multi || this.speed >= SPEEDS[SPEEDS.length - 1];
-    for (const id of ['#vExport', '#vZoomIn', '#vZoomOut', '#vFit', '#v100', '#vZoomLabel', '#vExtract', '#vExportEdit', '#vToWebp', '#vToMp4', '#vCrop']) $(id).disabled = !has;
+    for (const id of ['#vExport', '#vZoomIn', '#vZoomOut', '#vFit', '#v100', '#vZoomLabel', '#vExtract', '#vExportEdit', '#vToWebp', '#vToMp4', '#vCrop', '#vCopyFrame', '#vAi']) $(id).disabled = !has;
+    for (const id of ['#vMode', '#vLoopA', '#vLoopB']) $(id).disabled = !multi;
+    // WebP -> WebP não faz sentido; para trocar o formato de um WebP há "Exportar editado…" (GIF/WebP) e MP4
+    $('#vToWebp').classList.toggle('hidden', !!(this.item && /\.webp$/i.test(this.item.name)));
+    $('#vCopy').title = t('copyFile') + ' (Ctrl+C)'; $('#vTrash').title = t('moveToTrash') + ' (Delete)'; $('#vAi').title = t('aiTools');
+    $('#vCopyFrame').title = t('copyFrame') + ' (Ctrl+Shift+C)';
     if (!has) this.counter.textContent = `${t('frameOf')} 0 / 0`;
   }
 
@@ -355,33 +472,10 @@ export class Viewer {
     } catch (e) { toast(t('exportFail') + ': ' + (e.message || e), true); }
   }
 
-  async exportEdited() {
+  exportEdited() {
     if (this.n < 1) return;
     this.pause();
-    const [from, to] = this.frameRange();
-    const c = this.cropRect();
-    const cw = c.w, ch = c.h;
-    try {
-      const gif = GIFEncoder();
-      for (let i = from; i <= to; i++) {
-        const f = await this.getFrame(i);
-        const canvas = document.createElement('canvas');
-        canvas.width = cw; canvas.height = ch;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(f.bitmap, c.x, c.y, cw, ch, 0, 0, cw, ch);
-        const data = ctx.getImageData(0, 0, cw, ch).data;
-        const palette = quantize(data, 256);
-        const index = applyPalette(data, palette);
-        const delay = Math.max(20, Math.round(f.dur / this.speed));
-        gif.writeFrame(index, cw, ch, { palette, delay, repeat: 0 });
-      }
-      gif.finish();
-      const bytes = gif.bytes();
-      const base = this.item.name.replace(/\.(gif|webp|png)$/i, '') + '_edit.gif';
-      const r = await this.api.saveAs({ defaultName: base, filters: [{ name: 'GIF', extensions: ['gif'] }], data: bytes });
-      if (r.ok) toast(t('exportOk') + ': ' + r.path);
-      else if (!r.canceled) toast(t('exportFail') + ': ' + r.error, true);
-    } catch (e) { toast(t('exportFail') + ': ' + (e.message || e), true); }
+    if (this.onExportEdited) this.onExportEdited(this);
   }
 
   async convert(format) {
@@ -389,6 +483,8 @@ export class Viewer {
     if (!avail) { toast(t('noFfmpeg'), true, 7000); return; }
     const ext = format === 'mp4' ? 'mp4' : 'webp';
     const defaultName = this.item.name.replace(/\.(gif|webp|png)$/i, '') + '.' + ext;
+    // WebP animado: o ffmpeg não lê; os quadros saem do nosso decodificador (um por vez) e o ffmpeg só codifica
+    if (format === 'mp4' && /\.webp$/i.test(this.item.name)) { await this.webpToMp4(defaultName); return; }
     const pick = await this.api.saveAs({ defaultName, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (!pick.ok) return;
     toast(t('saving'));
@@ -397,11 +493,34 @@ export class Viewer {
     else toast(t('exportFail') + ': ' + (r.error || ''), true, 6000);
   }
 
+  async webpToMp4(defaultName) {
+    this.pause();
+    const target = await this.api.saveTarget({ defaultName, filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+    if (!target.ok) return;
+    const item = this.item, n = this.n;
+    const b = await this.api.framesBegin(target.path);
+    if (!b.ok) { toast(t('exportFail') + ': ' + (b.error === 'NO_FFMPEG' ? t('noFfmpeg') : b.error), true, 7000); return; }
+    const durs = []; let cancel = false;
+    try {
+      for (let i = 0; i < n; i++) {
+        if (this.item !== item) { cancel = true; break; } // trocou de arquivo: abandona
+        const f = await this.getFrame(i); durs.push(f.dur);
+        await this.api.framesAdd(b.jobId, i, await this.frameToPng(i));
+        if (i % 10 === 0) toast(t('saving') + ` ${i + 1}/${n}`);
+      }
+    } catch (e) { cancel = true; toast(t('exportFail') + ': ' + (e.message || e), true); }
+    const r = await this.api.framesEnd(b.jobId, durs, cancel);
+    if (r.ok) toast(t('converted') + ' ' + r.path);
+    else if (r.error !== 'CANCELADO') toast(t('exportFail') + ': ' + (r.error || ''), true, 6000);
+  }
+
   onKey(e) {
     if (!this.isOpen) return;
-    if (e.ctrlKey && e.key.toLowerCase() !== 's') return;
+    if (document.querySelector('.sheet:not(.hidden)')) return; // um diálogo está por cima
     const k = e.key;
-    const typing = e.target && /input|textarea|select/i.test(e.target.tagName);
+    const typing = isTyping(e.target);
+    if ((e.ctrlKey || e.metaKey) && !typing && k.toLowerCase() === 'c') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) this.copyFrame(); else this.copyFile(); return; }
+    if (e.ctrlKey && e.key.toLowerCase() !== 's') return;
     // Esc e F11 valem mesmo com o foco no slider, nos botões ou num campo de recorte.
     if (typing && k !== 'Escape' && k !== 'F11') return;
     let handled = true;
@@ -422,6 +541,11 @@ export class Viewer {
       case '1': this.setScale100(); break;
       case 'f': case 'F': case 'F11': this.toggleFullscreen(); break;
       case 's': case 'S': this.exportFrame(); break;
+      case 'r': case 'R': this.cycleMode(); break;
+      case 'a': case 'A': this.setLoopPoint('a'); break;
+      case 'b': case 'B': this.setLoopPoint('b'); break;
+      case 'x': case 'X': this.clearLoop(); break;
+      case 'Delete': this.trash(); break;
       default: handled = false;
     }
     if (handled) { e.preventDefault(); e.stopPropagation(); }

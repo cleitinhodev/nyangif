@@ -2,7 +2,7 @@ import { getLang } from './i18n.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
-function loc() {
+export function loc() {
   const id = getLang();
   if (id === 'en') return 'en-US';
   if (id === 'ja') return 'ja-JP';
@@ -40,3 +40,10 @@ export function toast(msg, isError = false, ms = 3200) {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const uid = () => Math.random().toString(36).slice(2, 10);
+export const escapeHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// campo de digitação de texto (controles deslizantes, caixas de seleção e botões não contam)
+export function isTyping(el) {
+  if (!el || !el.tagName) return false;
+  if (/^(textarea|select)$/i.test(el.tagName) || el.isContentEditable) return true;
+  return /^input$/i.test(el.tagName) && !/^(range|checkbox|radio|button|submit|color|file)$/i.test(el.type || '');
+}

@@ -1,11 +1,14 @@
 // NyanGIF — processo principal (Electron)
-const { app, BrowserWindow, dialog, ipcMain, protocol, net, shell, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, net, shell, Menu, session, clipboard, ClipboardItem, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
+const os = require('os');
 const { pathToFileURL } = require('url');
-const { spawn, execFileSync } = require('child_process');
+const { spawn } = require('child_process');
+const { isInside, safeName } = require('./main/util');
+const ff = require('./main/ffmpeg');
 
 if (process.env.GIFLIB_USERDATA) app.setPath('userData', process.env.GIFLIB_USERDATA);
 
@@ -21,9 +24,22 @@ const ABOUT_LINKS = {
 };
 const ALLOWED_URLS = new Set(Object.values(ABOUT_LINKS));
 const MEDIA_EXT = /\.(gif|webp|png)$/i;
+const OPEN_EXT = /\.(gif|webp)$/i; // "Abrir com o NyanGIF"
+const IMAGE_EXT = /\.(gif|webp|png|jpe?g|bmp)$/i;
 
 let win = null;
 let libraryRoot = null;
+// Arquivos fora da biblioteca que o usuário escolheu num diálogo (criar animação a partir de imagens, abrir com…).
+const extraReadable = new Set();
+// Pastas de destino permitidas (escolhidas pelo usuário em diálogo, ou a biblioteca atual).
+const allowedDests = new Set();
+function canRead(p) { const f = path.resolve(String(p || '')); return insideLibrary(f) || extraReadable.has(f); }
+function isAllowedDest(d) {
+  const r = path.resolve(String(d || ''));
+  if (libraryRoot && isInside(libraryRoot, r)) return true;
+  for (const a of allowedDests) if (isInside(a, r)) return true;
+  return false;
+}
 
 // ---------- log de diagnóstico (userData/nyangif.log) ----------
 const LOG_MAX = 2 * 1024 * 1024;
@@ -53,6 +69,7 @@ const DEFAULTS = {
   lastFolder: null, recent: [], rowHeight: 220, sort: 'name-asc', recursive: false,
   theme: 'dark', lang: 'pt-BR', hoverOnly: false,
   favorites: [], collections: [], shortcuts: [], tags: {},
+  ratings: {}, watched: [], autoUpdate: false, slideshow: { interval: 4, shuffle: false, fit: true }, webImport: {}, editOptions: {},
 };
 function readSettings() {
   try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { return { ...DEFAULTS }; }
@@ -64,27 +81,50 @@ function writeSettings(patch) {
 }
 
 const MENU = {
-  'pt-BR': { file: 'Arquivo', openFolder: 'Abrir pasta…', exit: 'Sair', view: 'Exibir', fullscreen: 'Tela cheia', themeDark: 'Tema escuro', themeLight: 'Tema claro', help: 'Ajuda', about: 'Sobre o NyanGIF', site: 'Site', repo: 'Repositório', donate: 'Donate' },
-  en: { file: 'File', openFolder: 'Open folder…', exit: 'Quit', view: 'View', fullscreen: 'Full screen', themeDark: 'Dark theme', themeLight: 'Light theme', help: 'Help', about: 'About NyanGIF', site: 'Website', repo: 'Repository', donate: 'Donate' },
-  es: { file: 'Archivo', openFolder: 'Abrir carpeta…', exit: 'Salir', view: 'Ver', fullscreen: 'Pantalla completa', themeDark: 'Tema oscuro', themeLight: 'Tema claro', help: 'Ayuda', about: 'Acerca de NyanGIF', site: 'Sitio', repo: 'Repositorio', donate: 'Donar' },
-  ja: { file: 'ファイル', openFolder: 'フォルダーを開く…', exit: '終了', view: '表示', fullscreen: '全画面', themeDark: 'ダークテーマ', themeLight: 'ライトテーマ', help: 'ヘルプ', about: 'NyanGIF について', site: 'サイト', repo: 'リポジトリ', donate: '寄付' },
+  'pt-BR': { file: 'Arquivo', openFolder: 'Abrir pasta…', webImport: 'Importar da Web…', create: 'Criar animação…', trash: 'Lixeira do NyanGIF…', exit: 'Sair', view: 'Exibir', fullscreen: 'Tela cheia', slideshow: 'Apresentação de slides', themeDark: 'Tema escuro', themeLight: 'Tema claro', tools: 'Ferramentas', ai: 'Ferramentas de IA…', help: 'Ajuda', about: 'Sobre o NyanGIF', updates: 'Verificar atualizações', site: 'Site', repo: 'Repositório', donate: 'Donate' },
+  en: { file: 'File', openFolder: 'Open folder…', webImport: 'Import from the web…', create: 'Create animation…', trash: 'NyanGIF trash…', exit: 'Quit', view: 'View', fullscreen: 'Full screen', slideshow: 'Slideshow', themeDark: 'Dark theme', themeLight: 'Light theme', tools: 'Tools', ai: 'AI tools…', help: 'Help', about: 'About NyanGIF', updates: 'Check for updates', site: 'Website', repo: 'Repository', donate: 'Donate' },
+  es: { file: 'Archivo', openFolder: 'Abrir carpeta…', webImport: 'Importar de la web…', create: 'Crear animación…', trash: 'Papelera de NyanGIF…', exit: 'Salir', view: 'Ver', fullscreen: 'Pantalla completa', slideshow: 'Presentación', themeDark: 'Tema oscuro', themeLight: 'Tema claro', tools: 'Herramientas', ai: 'Herramientas de IA…', help: 'Ayuda', about: 'Acerca de NyanGIF', updates: 'Buscar actualizaciones', site: 'Sitio', repo: 'Repositorio', donate: 'Donar' },
+  ja: { file: 'ファイル', openFolder: 'フォルダーを開く…', webImport: 'Web から取り込む…', create: 'アニメーションを作成…', trash: 'NyanGIF のごみ箱…', exit: '終了', view: '表示', fullscreen: '全画面', slideshow: 'スライドショー', themeDark: 'ダークテーマ', themeLight: 'ライトテーマ', tools: 'ツール', ai: 'AI ツール…', help: 'ヘルプ', about: 'NyanGIF について', updates: 'アップデートを確認', site: 'サイト', repo: 'リポジトリ', donate: '寄付' },
 };
+const UPDATE_MSG = {
+  'pt-BR': { title: 'Atualizações', private: 'A atualização automática está desativada nesta versão.\n\nO repositório do NyanGIF ainda é privado, então o app não consegue consultar novas versões sozinho. Quando houver uma versão nova, baixe o instalador pelo site ou pelo repositório.', dev: 'Verificação disponível apenas no app instalado.', none: 'Você já está na versão mais recente.', available: 'Nova versão disponível: ', error: 'Não foi possível verificar agora: ' },
+  en: { title: 'Updates', private: 'Automatic updates are disabled in this version.\n\nThe NyanGIF repository is still private, so the app cannot look up new versions by itself. When a new version is out, download the installer from the website or the repository.', dev: 'Checking is only available in the installed app.', none: 'You already have the latest version.', available: 'New version available: ', error: 'Could not check right now: ' },
+  es: { title: 'Actualizaciones', private: 'La actualización automática está desactivada en esta versión.\n\nEl repositorio de NyanGIF todavía es privado, así que la app no puede consultar nuevas versiones por sí sola. Cuando haya una versión nueva, descarga el instalador desde el sitio o el repositorio.', dev: 'Solo disponible en la app instalada.', none: 'Ya tienes la versión más reciente.', available: 'Nueva versión disponible: ', error: 'No se pudo comprobar ahora: ' },
+  ja: { title: 'アップデート', private: 'このバージョンでは自動アップデートは無効です。\n\nNyanGIF のリポジトリはまだ非公開のため、アプリが新しいバージョンを自分で確認できません。新しいバージョンが出たら、サイトまたはリポジトリからインストーラーをダウンロードしてください。', dev: 'インストール版でのみ利用できます。', none: '最新バージョンです。', available: '新しいバージョンがあります: ', error: '今は確認できませんでした: ' },
+};
+async function menuCheckUpdates() {
+  const lang = readSettings().lang || 'pt-BR'; const m = UPDATE_MSG[lang] || UPDATE_MSG['pt-BR'];
+  const r = await updater.check();
+  let msg = r.reason === 'PRIVATE' ? m.private : r.reason === 'DEV' ? m.dev : r.ok ? (r.available ? m.available + r.latest : m.none) : m.error + (r.error || '');
+  if (win && !win.isDestroyed()) win.webContents.send('menu:update-result', { ...r, message: msg });
+  if (!process.env.GIFLIB_NO_DIALOGS) dialog.showMessageBox(win, { type: 'info', title: m.title, message: `NyanGIF ${app.getVersion()}`, detail: msg }).catch(() => {});
+  return { ...r, message: msg };
+}
 
 function buildMenu(lang) {
   const t = MENU[lang] || MENU['pt-BR'];
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: t.file, submenu: [
       { label: t.openFolder, accelerator: 'CmdOrCtrl+O', click: () => win && win.webContents.send('menu:open-folder') },
+      { label: t.webImport, accelerator: 'CmdOrCtrl+Shift+W', click: () => win && win.webContents.send('menu:web-import') },
+      { label: t.create, click: () => win && win.webContents.send('menu:create') },
+      { label: t.trash, click: () => win && win.webContents.send('menu:trash') },
       { type: 'separator' }, { role: 'quit', label: t.exit },
     ]},
     { label: t.view, submenu: [
       { label: t.fullscreen, click: () => { if (win) win.setFullScreen(!win.isFullScreen()); } },
+      { label: t.slideshow, accelerator: 'F5', click: () => win && win.webContents.send('menu:slideshow') },
       { type: 'separator' },
       { label: t.themeDark, click: () => win && win.webContents.send('menu:theme', 'dark') },
       { label: t.themeLight, click: () => win && win.webContents.send('menu:theme', 'light') },
     ]},
+    { label: t.tools, submenu: [
+      { label: t.ai, click: () => win && win.webContents.send('menu:ai') },
+      { label: t.webImport, click: () => win && win.webContents.send('menu:web-import') },
+    ]},
     { label: t.help, submenu: [
       { label: t.about, click: () => win && win.webContents.send('menu:about') },
+      { label: t.updates, click: () => menuCheckUpdates() },
       { type: 'separator' },
       { label: t.site, click: () => shell.openExternal(ABOUT_LINKS.site) },
       { label: t.repo, click: () => shell.openExternal(ABOUT_LINKS.repo) },
@@ -105,104 +145,7 @@ function mimeOf(p) {
   return 'image/gif';
 }
 
-async function readGifHeader(fh) {
-  const buf = Buffer.alloc(10);
-  const { bytesRead } = await fh.read(buf, 0, 10, 0);
-  if (bytesRead < 10) return null;
-  const sig = buf.toString('latin1', 0, 6);
-  if (sig !== 'GIF87a' && sig !== 'GIF89a') return null;
-  const w = buf.readUInt16LE(6), h = buf.readUInt16LE(8);
-  return w > 0 && h > 0 ? { w, h } : null;
-}
-
-function parseGifDuration(buf) {
-  if (buf.length < 13) return { duration: 0, frames: 0 };
-  const packed = buf[10];
-  let i = 13;
-  if (packed & 0x80) i += 3 * (1 << ((packed & 7) + 1));
-  let duration = 0, frames = 0, lastDelay = 10;
-  while (i < buf.length) {
-    const b = buf[i];
-    if (b === 0x3B) break;
-    if (b === 0x21) {
-      if (i + 2 >= buf.length) break;
-      const label = buf[i + 1];
-      i += 2;
-      if (label === 0xF9 && i + 5 < buf.length && buf[i] >= 4) {
-        const delay = buf.readUInt16LE(i + 2);
-        lastDelay = delay < 2 ? 10 : delay;
-      }
-      while (i < buf.length) { const sz = buf[i++]; if (!sz) break; i += sz; }
-    } else if (b === 0x2C) {
-      if (i + 10 > buf.length) break;
-      const imgPacked = buf[i + 9];
-      i += 10;
-      if (imgPacked & 0x80) i += 3 * (1 << ((imgPacked & 7) + 1));
-      i += 1;
-      while (i < buf.length) { const sz = buf[i++]; if (!sz) break; i += sz; }
-      frames++; duration += lastDelay * 10;
-    } else break;
-  }
-  return { duration, frames: frames || 1 };
-}
-
-function parseWebp(buf) {
-  if (buf.length < 16 || buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return null;
-  let off = 12, w = 0, h = 0, duration = 0, frames = 0;
-  while (off + 8 <= buf.length) {
-    const fourcc = buf.toString('latin1', off, off + 4);
-    const sz = buf.readUInt32LE(off + 4);
-    const data = off + 8;
-    if (fourcc === 'VP8X' && data + 10 <= buf.length) {
-      w = (buf[data + 4] | (buf[data + 5] << 8) | (buf[data + 6] << 16)) + 1;
-      h = (buf[data + 7] | (buf[data + 8] << 8) | (buf[data + 9] << 16)) + 1;
-    } else if (fourcc === 'ANMF' && data + 16 <= buf.length) {
-      frames++;
-      duration += buf[data + 12] | (buf[data + 13] << 8) | (buf[data + 14] << 16);
-      if (!w) {
-        w = (buf[data + 6] | (buf[data + 7] << 8) | (buf[data + 8] << 16)) + 1;
-        h = (buf[data + 9] | (buf[data + 10] << 8) | (buf[data + 11] << 16)) + 1;
-      }
-    } else if (fourcc === 'VP8 ' && !w && data + 10 <= buf.length) {
-      const start = data + 3;
-      if (buf[start] === 0x9d && buf[start + 1] === 0x01 && buf[start + 2] === 0x2a) {
-        w = buf.readUInt16LE(start + 3) & 0x3fff;
-        h = buf.readUInt16LE(start + 5) & 0x3fff;
-      }
-    } else if (fourcc === 'VP8L' && !w && data + 5 <= buf.length && buf[data] === 0x2f) {
-      const bits = buf[data + 1] | (buf[data + 2] << 8) | (buf[data + 3] << 16) | (buf[data + 4] << 24);
-      w = (bits & 0x3fff) + 1; h = ((bits >> 14) & 0x3fff) + 1;
-    }
-    off = data + sz + (sz & 1);
-  }
-  if (!(w > 0 && h > 0)) return null;
-  return { w, h, duration, frames: frames || 1, kind: 'webp' };
-}
-
-function parsePng(buf) {
-  if (buf.length < 33) return null;
-  const sig = [137, 80, 78, 71, 13, 10, 26, 10];
-  for (let i = 0; i < 8; i++) if (buf[i] !== sig[i]) return null;
-  if (buf.toString('latin1', 12, 16) !== 'IHDR') return null;
-  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
-  if (!(w > 0 && h > 0)) return null;
-  let off = 8, apng = false, frames = 0, duration = 0;
-  while (off + 12 <= buf.length) {
-    const sz = buf.readUInt32BE(off);
-    const type = buf.toString('latin1', off + 4, off + 8);
-    const data = off + 8;
-    if (type === 'acTL' && data + 8 <= buf.length) { apng = true; frames = buf.readUInt32BE(data); }
-    if (type === 'fcTL' && data + 26 <= buf.length) {
-      const dn = buf.readUInt16BE(data + 20);
-      const dd = buf.readUInt16BE(data + 22) || 100;
-      duration += (dn / dd) * 1000;
-    }
-    if (type === 'IEND') break;
-    off = data + sz + 4;
-  }
-  if (!apng) return { skip: true };
-  return { w, h, duration: Math.round(duration), frames: frames || 1, kind: 'apng' };
-}
+const { readGifHeader, parseGifDuration, parseWebp, parsePng } = require('./main/mediainfo');
 
 async function inspectFile(full) {
   const ext = path.extname(full).toLowerCase();
@@ -313,28 +256,74 @@ async function enrichMetas(items) {
   flush();
 }
 
-function findFfmpeg() {
-  try { execFileSync('ffmpeg', ['-version'], { timeout: 4000, stdio: 'ignore', windowsHide: true }); return 'ffmpeg'; }
-  catch { return null; }
+const findFfmpeg = () => ff.findFfmpeg();
+
+// ---------- módulos ----------
+const getWin = () => win;
+const getLibraryRoot = () => libraryRoot;
+let webImport = null, updater = null, watcher = null;
+let pendingOpen = null; // arquivo recebido por "Abrir com" antes de a interface estar pronta
+function setupModules() {
+  require('./main/trash')({ app, ipcMain, shell, insideLibrary, getLibraryRoot, writeLog });
+  require('./main/clipboard')({ ipcMain, clipboard, ClipboardItem, nativeImage, canRead, writeLog });
+  webImport = require('./main/webimport')({ app, ipcMain, BrowserWindow, session, shell, getWin, getLibraryRoot, isAllowedDest, addAllowedDest: (d) => allowedDests.add(path.resolve(d)), writeLog });
+  const ai = require('./main/aitools')({ app, ipcMain, getWin, writeLog });
+  for (const tl of Object.values(ai.TOOLS)) ALLOWED_URLS.add(tl.home);
+  ALLOWED_URLS.add('https://ffmpeg.org/download.html');
+  updater = require('./main/updater')({ app, ipcMain, readSettings, writeLog });
+  watcher = require('./main/watch')({ getWin, writeLog });
+  ipcMain.handle('update:menu-check', () => menuCheckUpdates());
+}
+function syncWatch() {
+  if (!watcher) return;
+  const s = readSettings();
+  const on = libraryRoot && (s.watched || []).some((w) => path.resolve(w) === libraryRoot);
+  if (on) { if (watcher.folder !== libraryRoot) watcher.start(libraryRoot, !!s.recursive); }
+  else watcher.stop();
+}
+// "Abrir com o NyanGIF": pega o primeiro .gif/.webp existente nos argumentos
+function fileFromArgv(argv, cwd) {
+  for (const a of (argv || []).slice(1)) {
+    if (!a || a.startsWith('-')) continue;
+    const f = path.resolve(cwd || process.cwd(), a);
+    if (!OPEN_EXT.test(f)) continue;
+    try { if (fs.statSync(f).isFile()) return f; } catch {}
+  }
+  return null;
+}
+function deliverOpenFile(f) {
+  if (!f) return;
+  extraReadable.add(f);
+  if (win && !win.isDestroyed() && !win.webContents.isLoading()) win.webContents.send('app:open-file', f);
+  else pendingOpen = f;
 }
 
 function registerProtocol() {
   protocol.handle(SCHEME, async (request) => {
     try {
       const u = new URL(request.url);
-      const filePath = path.resolve(decodeURIComponent(u.pathname.slice(1)));
-      if (!insideLibrary(filePath) || !MEDIA_EXT.test(filePath)) return new Response('Proibido', { status: 403 });
+      let filePath, mime;
+      if (u.hostname === 'web') { // prévia da importação pela web: gifapp://web/<job>/<id>
+        const [, job, id] = u.pathname.split('/');
+        const pv = webImport && /^[a-f0-9]+$/.test(job || '') && /^[a-z0-9]+$/.test(id || '') ? webImport.previewFile(job, id) : null;
+        if (!pv) return new Response('Proibido', { status: 403 });
+        filePath = pv.file; mime = 'image/' + pv.type;
+      } else {
+        filePath = path.resolve(decodeURIComponent(u.pathname.slice(1)));
+        if (!canRead(filePath) || !MEDIA_EXT.test(filePath)) return new Response('Proibido', { status: 403 });
+        mime = mimeOf(filePath);
+      }
       const res = await net.fetch(pathToFileURL(filePath).toString(), { bypassCustomProtocolHandlers: true });
       const headers = new Headers(res.headers);
       headers.set('Access-Control-Allow-Origin', '*');
       headers.set('Cache-Control', 'no-store');
-      headers.set('Content-Type', mimeOf(filePath));
+      headers.set('Content-Type', mime);
       return new Response(res.body, { status: res.status, headers });
     } catch { return new Response('Não encontrado', { status: 404 }); }
   });
 }
 
-const SETTING_KEYS = ['rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags'];
+const SETTING_KEYS = ['rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags', 'ratings', 'watched', 'autoUpdate', 'slideshow', 'webImport', 'editOptions'];
 
 function registerIpc() {
   ipcMain.handle('settings:get', async () => {
@@ -343,6 +332,8 @@ function registerIpc() {
     s.recent = (await Promise.all((s.recent || []).map(async (p0) => ((await exists(p0)) ? p0 : null)))).filter(Boolean);
     s.shortcuts = (await Promise.all((s.shortcuts || []).map(async (p0) => ((await exists(p0)) ? p0 : null)))).filter(Boolean);
     if (s.lastFolder && !(await exists(s.lastFolder))) s.lastFolder = null;
+    // pasta de destino da importação web escolhida antes (só vale se ainda existir)
+    if (s.webImport && s.webImport.dest) { if (await exists(s.webImport.dest)) allowedDests.add(path.resolve(s.webImport.dest)); else s.webImport = { ...s.webImport, dest: null }; }
     s.about = { ...ABOUT_LINKS, version: app.getVersion(), name: 'NyanGIF' };
     s.ffmpeg = !!findFfmpeg();
     return s;
@@ -350,8 +341,11 @@ function registerIpc() {
   ipcMain.handle('settings:set', (_e, patch) => {
     const allowed = {};
     for (const k of SETTING_KEYS) if (k in patch) allowed[k] = patch[k];
+    // o destino da importação web só pode ser uma pasta já autorizada (escolhida no diálogo ou a biblioteca)
+    if (allowed.webImport && allowed.webImport.dest && !isAllowedDest(path.resolve(String(allowed.webImport.dest)))) allowed.webImport = { ...allowed.webImport, dest: null };
     const s = writeSettings(allowed);
     if ('lang' in allowed) buildMenu(allowed.lang);
+    if ('watched' in allowed) syncWatch();
     return s;
   });
   ipcMain.handle('dialog:selectFolder', async () => {
@@ -364,6 +358,7 @@ function registerIpc() {
       const s = readSettings();
       writeSettings({ lastFolder: res.folder, recent: [res.folder, ...(s.recent || []).filter((p0) => p0 !== res.folder)].slice(0, 8), recursive: !!recursive });
       setImmediate(() => enrichMetas(res.items).catch(() => {}));
+      syncWatch();
       return { ok: true, ffmpeg: !!findFfmpeg(), ...res };
     } catch (e) {
       return { ok: false, error: e.message === 'NAO_PASTA' ? 'NAO_PASTA' : String(e.message) };
@@ -371,7 +366,7 @@ function registerIpc() {
   });
   ipcMain.handle('file:read', async (_e, p0) => {
     const full = path.resolve(String(p0 || ''));
-    if (!insideLibrary(full) || !MEDIA_EXT.test(full)) return { ok: false, error: 'FORA_DA_BIBLIOTECA' };
+    if (!canRead(full) || !IMAGE_EXT.test(full)) return { ok: false, error: 'FORA_DA_BIBLIOTECA' };
     try {
       const st = await fsp.stat(full);
       if (!st.isFile()) return { ok: false, error: 'NAO_ARQUIVO' };
@@ -389,6 +384,14 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('log:path', () => logFile());
+  // arquivos do próprio app que o renderer precisa como bytes (fetch em file:// é bloqueado)
+  const APP_ASSETS = { 'webp-wasm': path.join(__dirname, 'renderer', 'vendor', 'webp', 'webp-wasm.wasm') };
+  ipcMain.handle('app:asset', async (_e, name) => {
+    const f = APP_ASSETS[String(name)];
+    if (!f) return { ok: false, error: 'desconhecido' };
+    try { const b = await fsp.readFile(f); return { ok: true, data: new Uint8Array(b.buffer, b.byteOffset, b.byteLength) }; }
+    catch (e) { writeLog('error', `app:asset ${name}: ${e.message}`); return { ok: false, error: e.message }; }
+  });
   ipcMain.handle('window:setFullscreen', (_e, on) => { setWindowFullscreen(!!on); return windowIsFullscreen(); });
   ipcMain.handle('window:isFullscreen', () => windowIsFullscreen());
   ipcMain.handle('file:savePng', async (_e, { defaultName, data }) => {
@@ -412,9 +415,70 @@ function registerIpc() {
     catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('file:pickDir', async (_e, title) => {
-    const r = await dialog.showOpenDialog(win, { title: title || 'NyanGIF', properties: ['openDirectory'] });
-    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+    const r = await dialog.showOpenDialog(win, { title: title || 'NyanGIF', properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    allowedDests.add(path.resolve(r.filePaths[0]));
+    return r.filePaths[0];
   });
+  ipcMain.handle('file:pickImages', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }] });
+    if (r.canceled) return [];
+    const list = r.filePaths.map((p0) => path.resolve(p0));
+    for (const p0 of list) extraReadable.add(p0);
+    return list;
+  });
+  ipcMain.handle('file:writeOut', async (_e, { dest, data }) => { // grava numa pasta permitida (resultado de criar/juntar/IA)
+    const d = path.resolve(String(dest || ''));
+    if (!isAllowedDest(path.dirname(d)) || !MEDIA_EXT.test(d)) return { ok: false, error: 'path' };
+    try { await fsp.writeFile(d, Buffer.from(data)); return { ok: true, path: d }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+  // Metadados extras: cor dominante (preguiçosa, calculada no renderer) guardada por caminho|mtime|tamanho.
+  const colorFile = () => path.join(app.getPath('userData'), 'color-cache.json');
+  let colorCache = null; let colorTimer = 0;
+  const loadColors = () => { if (!colorCache) { try { colorCache = JSON.parse(fs.readFileSync(colorFile(), 'utf8')); } catch { colorCache = {}; } } return colorCache; };
+  ipcMain.handle('meta:colors-get', (_e, items) => {
+    const c = loadColors(); const out = {};
+    for (const it of items || []) { const v = c[`${it.path}|${it.mtime}|${it.size}`]; if (v) out[it.path] = v; }
+    return out;
+  });
+  ipcMain.handle('meta:colors-set', (_e, list) => {
+    const c = loadColors();
+    for (const it of list || []) if (it && it.path && it.bucket) c[`${it.path}|${it.mtime}|${it.size}`] = { bucket: String(it.bucket).slice(0, 12), hex: String(it.hex || '').slice(0, 7) };
+    clearTimeout(colorTimer); colorTimer = setTimeout(() => { try { fs.writeFileSync(colorFile(), JSON.stringify(c)); } catch {} }, 800);
+    return true;
+  });
+  // Vídeo -> GIF/WebP (precisa de ffmpeg)
+  let videoJob = null;
+  ipcMain.handle('video:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Vídeo', extensions: ['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'gif'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const f = path.resolve(r.filePaths[0]); extraReadable.add(f); return f;
+  });
+  ipcMain.handle('video:probe', async (_e, f) => {
+    const ffm = findFfmpeg(); if (!ffm) return { ok: false, error: 'NO_FFMPEG' };
+    if (!extraReadable.has(path.resolve(String(f))) && !insideLibrary(f)) return { ok: false, error: 'path' };
+    return ff.probe(ffm, path.resolve(String(f)));
+  });
+  ipcMain.handle('video:convert', async (_e, o = {}) => {
+    const ffm = findFfmpeg(); if (!ffm) return { ok: false, error: 'NO_FFMPEG' };
+    const src = path.resolve(String(o.src || '')), dest = path.resolve(String(o.dest || ''));
+    if (!extraReadable.has(src) && !insideLibrary(src)) return { ok: false, error: 'path' };
+    if (!isAllowedDest(path.dirname(dest)) || !/\.(gif|webp)$/i.test(dest)) return { ok: false, error: 'dest' };
+    if (videoJob) return { ok: false, error: 'EM_ANDAMENTO' };
+    const job = ff.videoToAnim(ffm, { ...o, src, dest }, (p0) => win && win.webContents.send('video:progress', p0));
+    videoJob = job;
+    try { return await job.done; } finally { videoJob = null; }
+  });
+  ipcMain.handle('video:cancel', () => { if (videoJob) { videoJob.proc.killedByUser = true; try { videoJob.proc.kill(); } catch {} } return true; });
+  ipcMain.handle('file:saveTarget', async (_e, { defaultName, filters, inLibrary }) => { // só escolhe o caminho (o conteúdo vem depois)
+    const base = safeName(defaultName || 'animacao.gif');
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join((inLibrary !== false && libraryRoot) || app.getPath('pictures'), base), filters: filters || undefined });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    allowedDests.add(path.dirname(path.resolve(r.filePath)));
+    return { ok: true, path: r.filePath };
+  });
+  ipcMain.handle('watch:status', () => ({ folder: watcher.folder }));
+  ipcMain.handle('app:take-open-file', () => { const f = pendingOpen; pendingOpen = null; return f; });
   ipcMain.handle('file:writeInDir', async (_e, { dir, name, data }) => {
     const base = path.basename(String(name || 'file')).replace(/[\\/:*?"<>|]/g, '_');
     const dest = path.join(String(dir), base);
@@ -433,13 +497,13 @@ function registerIpc() {
       return { ok: true, dest: r.filePaths[0], count: list.length };
     } catch (e) { return { ok: false, error: e.message }; }
   });
-  ipcMain.handle('file:reveal', (_e, p0) => { if (insideLibrary(p0)) shell.showItemInFolder(path.resolve(String(p0))); });
+  ipcMain.handle('file:reveal', (_e, p0) => { if (canRead(p0) || isAllowedDest(path.dirname(path.resolve(String(p0))))) shell.showItemInFolder(path.resolve(String(p0))); });
   ipcMain.handle('shell:openExternal', (_e, url) => ALLOWED_URLS.has(String(url)) ? shell.openExternal(String(url)) : false);
   ipcMain.handle('ffmpeg:available', () => !!findFfmpeg());
   ipcMain.handle('media:convert', async (_e, { src, dest, format }) => {
     if (!insideLibrary(src)) return { ok: false, error: 'path' };
-    const ff = findFfmpeg();
-    if (!ff) return { ok: false, error: 'NO_FFMPEG' };
+    const ffm = findFfmpeg();
+    if (!ffm) return { ok: false, error: 'NO_FFMPEG' };
     const fmt = String(format || '');
     const out = String(dest || '');
     if (!out || out.includes('\0')) return { ok: false, error: 'dest' };
@@ -449,13 +513,51 @@ function registerIpc() {
     else if (fmt === 'gif') args.push(out);
     else return { ok: false, error: 'format' };
     return await new Promise((resolve) => {
-      const proc = spawn(ff, args, { windowsHide: true });
+      const proc = spawn(ffm, args, { windowsHide: true });
       let err = '';
       proc.stderr.on('data', (d) => { err += d.toString(); if (err.length > 4000) err = err.slice(-4000); });
       proc.on('error', (e) => resolve({ ok: false, error: e.message }));
       proc.on('close', (code) => resolve(code === 0 ? { ok: true, path: out } : { ok: false, error: err.slice(-300) || ('code ' + code) }));
     });
   });
+  // Quadros -> MP4 (para WebP animado: o ffmpeg não decodifica WebP animado). O renderer decodifica um quadro
+  // por vez e envia PNGs; o ffmpeg monta o vídeo com as durações exatas (concat com "duration", vfr).
+  const frameJobs = new Map();
+  ipcMain.handle('media:frames-begin', async (_e, { dest } = {}) => {
+    const d = path.resolve(String(dest || ''));
+    if (!isAllowedDest(path.dirname(d)) || !/\.mp4$/i.test(d)) return { ok: false, error: 'path' };
+    if (!findFfmpeg()) return { ok: false, error: 'NO_FFMPEG' };
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-mp4-'));
+    const id = crypto.randomBytes(6).toString('hex');
+    frameJobs.set(id, { dir, dest: d, n: 0 });
+    return { ok: true, jobId: id };
+  });
+  ipcMain.handle('media:frames-add', async (_e, { jobId, i, png } = {}) => {
+    const j = frameJobs.get(jobId); if (!j || !Number.isInteger(i) || i < 0 || i > 200000) return false;
+    await fsp.writeFile(path.join(j.dir, String(i).padStart(8, '0') + '.png'), Buffer.from(png)); j.n = Math.max(j.n, i + 1); return true;
+  });
+  ipcMain.handle('media:frames-end', async (_e, { jobId, durs, cancel } = {}) => {
+    const j = frameJobs.get(jobId); if (!j) return { ok: false, error: 'JOB' };
+    frameJobs.delete(jobId);
+    try {
+      if (cancel) return { ok: false, error: 'CANCELADO' };
+      const ffm = findFfmpeg(); if (!ffm || !j.n) return { ok: false, error: ffm ? 'SEM_QUADROS' : 'NO_FFMPEG' };
+      const lines = ['ffconcat version 1.0'];
+      // "option framerate 1000": base de tempo de 1 ms (o padrão de 25 fps arredondaria os tempos para 40 ms)
+      for (let i = 0; i < j.n; i++) lines.push(`file '${String(i).padStart(8, '0')}.png'`, 'option framerate 1000', `duration ${(Math.max(10, +(durs && durs[i]) || 100) / 1000).toFixed(3)}`);
+      lines.push(`file '${String(j.n - 1).padStart(8, '0')}.png'`, 'option framerate 1000'); // cópia de 1 ms que fecha a duração do último quadro
+      await fsp.writeFile(path.join(j.dir, 'lista.txt'), lines.join('\n'));
+      const args = ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-fps_mode', 'vfr', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-video_track_timescale', '1000', '-movflags', '+faststart', j.dest];
+      return await new Promise((resolve) => {
+        const proc = spawn(ffm, args, { cwd: j.dir, windowsHide: true });
+        let err = '';
+        proc.stderr.on('data', (d) => { err += d.toString(); if (err.length > 4000) err = err.slice(-4000); });
+        proc.on('error', (e) => resolve({ ok: false, error: e.message }));
+        proc.on('close', (code) => { if (code !== 0) fsp.unlink(j.dest).catch(() => {}); resolve(code === 0 ? { ok: true, path: j.dest } : { ok: false, error: err.trim().split('\n').slice(-2).join(' ') || ('code ' + code) }); });
+      });
+    } finally { await fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {}); }
+  });
+  app.on('will-quit', () => { for (const j of frameJobs.values()) { try { fs.rmSync(j.dir, { recursive: true, force: true }); } catch {} } });
   ipcMain.handle('library:hashes', async (_e, paths) => {
     const list = (paths || []).filter((p0) => insideLibrary(p0));
     const out = [];
@@ -567,14 +669,22 @@ function createWindow() {
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', (_e, argv, cwd) => {
+    if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    const f = fileFromArgv(argv, cwd);
+    if (f) { writeLog('info', 'abrir com (segunda instância): ' + f); deliverOpenFile(f); }
+  });
   app.on('child-process-gone', (_e, d) => writeLog('warn', 'processo filho encerrado: ' + JSON.stringify(d)));
   app.whenReady().then(() => {
     writeLog('info', `NyanGIF ${app.getVersion()} iniciado — Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, ${process.platform} ${require('os').release()} ${process.arch}`);
     buildMenu(readSettings().lang || 'pt-BR');
     registerProtocol();
+    setupModules();
     registerIpc();
+    pendingOpen = fileFromArgv(process.argv, process.cwd());
+    if (pendingOpen) { extraReadable.add(pendingOpen); writeLog('info', 'abrir com: ' + pendingOpen); }
     createWindow();
+    updater.onStartup();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
   app.on('window-all-closed', () => app.quit());

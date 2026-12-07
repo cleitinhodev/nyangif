@@ -1,25 +1,19 @@
 // NyanGIF — fontes de quadros para o visualizador e a comparação.
 // Lê o arquivo pelo processo principal (IPC), sem fetch no protocolo customizado.
 // GIF: decodificador em JavaScript (padrão) com ImageDecoder como reserva.
-// WebP/APNG: ImageDecoder com tempo limite; se falhar, mostra a imagem estática (1 quadro).
+// WebP: ImageDecoder com tempo limite; reserva: libwebp em WebAssembly (num worker); por último, imagem estática.
+// APNG: ImageDecoder; se falhar, imagem estática (1 quadro).
 import { parseGif, GifComposer } from './gifdecoder.js';
 import { mimeOf } from './util.js';
+import { MediaWorker } from './media.js';
 
-export class TimeoutError extends Error {
-  constructor(label, ms) { super(`Tempo esgotado (${ms} ms) em: ${label}`); this.name = 'TimeoutError'; }
-}
-export function withTimeout(promise, ms, label) {
-  let timer;
-  return Promise.race([
-    Promise.resolve(promise).finally(() => clearTimeout(timer)),
-    new Promise((_, rej) => { timer = setTimeout(() => rej(new TimeoutError(label, ms)), ms); }),
-  ]);
-}
+import { TimeoutError, withTimeout } from './timeout.js';
+export { TimeoutError, withTimeout };
 
-export const LIMITS = { read: 30000, bitmap: 8000, tracks: 6000, completed: 1500, decode: 6000 };
+export const LIMITS = { read: 30000, bitmap: 8000, tracks: 6000, completed: 1500, decode: 6000, wasmInit: 10000, wasmDecode: 30000 };
 
 const hasImageDecoder = () => typeof globalThis.ImageDecoder === 'function';
-// Permite forçar o caminho nos testes/diagnóstico: window.__nyanDecoder = 'auto' | 'js' | 'native'
+// Permite forçar o caminho nos testes/diagnóstico: window.__nyanDecoder = 'auto' | 'js' | 'native' | 'wasm'
 const preferred = () => (globalThis.__nyanDecoder || 'auto');
 
 export async function readBytes(api, path) {
@@ -72,6 +66,25 @@ class NativeSource {
   close() { if (this.first) { try { this.first.bitmap.close(); } catch {} this.first = null; } try { this.dec && this.dec.close(); } catch {} }
 }
 
+// WebP animado decodificado pela libwebp (WASM) num worker próprio; encerrar o worker libera toda a memória.
+class WasmWebpSource {
+  static async create(api, bytes) {
+    const s = new WasmWebpSource(); s.kind = 'wasm';
+    s.w = null; s.worker = new MediaWorker();
+    try {
+      await withTimeout(s.worker.initWebp(api), LIMITS.wasmInit, 'libwebp (WASM): inicialização');
+      const r = await s.worker.call('webpDecode', { bytes: bytes.slice().buffer }, [], LIMITS.wasmDecode, 'libwebp (WASM): decodificação');
+      s.n = r.n; s.w = r.w; s.h = r.h; s.durs = r.durs.map((d) => (d <= 10 ? 100 : d));
+      return s;
+    } catch (e) { s.close(); throw e; }
+  }
+  async getFrame(i) {
+    const r = await this.worker.call('frame', { i }, [], LIMITS.decode, `libwebp (WASM): quadro ${i}`);
+    return { bitmap: r.bitmap, dur: this.durs[i] };
+  }
+  close() { this.worker.terminate(); }
+}
+
 class StaticSource {
   static async create(bytes, type) {
     const s = new StaticSource(); s.kind = 'static';
@@ -90,6 +103,8 @@ export async function openFrameSource(api, path, { onFallback } = {}) {
   const attempts = [];
   if (type === 'image/gif') {
     if (pref === 'native') attempts.push('native', 'js'); else attempts.push('js', 'native');
+  } else if (type === 'image/webp') {
+    if (pref === 'wasm') attempts.push('wasm', 'native', 'static'); else attempts.push('native', 'wasm', 'static');
   } else attempts.push('native', 'static');
   let lastErr = null; const failures = [];
   for (let k = 0; k < attempts.length; k++) {
@@ -97,6 +112,7 @@ export async function openFrameSource(api, path, { onFallback } = {}) {
     try {
       if (kind === 'js') return new JsGifSource(bytes);
       if (kind === 'native') return await NativeSource.create(bytes, type);
+      if (kind === 'wasm') return await WasmWebpSource.create(api, bytes);
       if (kind === 'static') return await StaticSource.create(bytes, type);
     } catch (e) {
       lastErr = e; failures.push(`${kind}: ${e && e.name ? e.name + ': ' : ''}${e && e.message ? e.message : e}`);

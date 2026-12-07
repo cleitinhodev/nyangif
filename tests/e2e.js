@@ -162,6 +162,8 @@ const isAnimating = async (page, sel) => {
   s = await stats(page);
   ok('Pasta com 1500 GIFs abre rápido', s.total === 1500 && tScan < 4000, `${tScan} ms`);
   ok('Virtualização: só uma fração dos 1500 tiles existe no DOM', s.rendered < 150 && s.rendered > 5, JSON.stringify(s));
+  const hsb = await page.evaluate(() => { const sc = document.querySelector('#scroll'); return { sw: sc.scrollWidth, cw: sc.clientWidth }; });
+  ok('Mosaico cabe na largura útil (sem barra de rolagem horizontal ao trocar de pasta)', hsb.sw <= hsb.cw, JSON.stringify(hsb));
   const mem0 = await rendererMB(app);
   // rola pela biblioteca inteira em passos, conferindo a cada passo
   const total = s.totalHeight; let worst = { gif: 0, offWithGif: 0, visWithoutGif: 0 }; let maxRendered = 0, maxGif = 0;
@@ -490,7 +492,8 @@ PY`).toString().trim();
   await page.keyboard.press('Escape'); await sleep(200);
   await page.evaluate((i) => __giflib.viewer.open(__giflib.lib.items, i), await idxOf('anim ç #.webp'));
   await page.waitForFunction(() => __giflib.viewer.n > 0 || !document.querySelector('#vMsg').classList.contains('hidden') && /Não/.test(document.querySelector('#vMsg').textContent), null, { timeout: 8000 });
-  ok('Sem ImageDecoder: WebP abre como imagem estática (sem travar)', (await page.evaluate(() => [__giflib.viewer.n, __giflib.viewer.source && __giflib.viewer.source.kind].join())) === '1,static');
+  { const r = await page.evaluate(() => [__giflib.viewer.n, __giflib.viewer.source && __giflib.viewer.source.kind].join());
+    ok('Sem ImageDecoder: WebP animado abre pela libwebp (WASM) com todos os quadros', r === '10,wasm', r); }
   await page.keyboard.press('Escape'); await sleep(200);
   const cmpOpen = async () => {
     await page.evaluate((ids) => { __giflib.lib.clearSelect(); ids.forEach((i) => __giflib.lib.toggleSelect(i)); }, [iGato, await idxOf('transparência [x] 100%.gif')]);

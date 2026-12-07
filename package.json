@@ -1,16 +1,18 @@
 {
   "name": "nyangif",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "NyanGIF — visualizador de GIFs, WebP animado e APNG otimizado para Windows",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "amostras": "python3 tools/gerar_amostras.py",
-    "test": "node tests/e2e.js",
-    "dist": "electron-builder --win nsis portable zip",
-    "dist:instalador": "electron-builder --win nsis",
-    "dist:portatil": "electron-builder --win portable",
-    "dist:zip": "electron-builder --win zip"
+    "test": "node tests/e2e.js && node tests/e2e-030.js && node tests/e2e-ai.js",
+    "dist": "electron-builder --win nsis portable zip --publish never",
+    "dist:instalador": "electron-builder --win nsis --publish never",
+    "dist:portatil": "electron-builder --win portable --publish never",
+    "dist:zip": "electron-builder --win zip --publish never",
+    "test:030": "node tests/e2e-030.js",
+    "test:ia": "node tests/e2e-ai.js"
   },
   "author": "cleitinhodev / Bugzinho",
   "license": "MIT",
@@ -45,9 +47,24 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] },
-        { "target": "zip", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -57,11 +74,40 @@
       "createDesktopShortcut": true,
       "shortcutName": "NyanGIF",
       "language": "1046",
-      "installerLanguages": ["pt_BR"],
+      "installerLanguages": [
+        "pt_BR"
+      ],
       "artifactName": "NyanGIF-${version}-instalador-${arch}.${ext}"
     },
     "portable": {
       "artifactName": "NyanGIF-${version}-portatil-${arch}.${ext}"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": "gif",
+        "name": "GIF",
+        "description": "Imagem GIF",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      },
+      {
+        "ext": "webp",
+        "name": "WebP",
+        "description": "Imagem WebP",
+        "role": "Viewer",
+        "icon": "build/icon.ico"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "cleitinhodev",
+        "repo": "nyangif",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

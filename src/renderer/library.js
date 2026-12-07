@@ -1,13 +1,15 @@
 // Mosaico justificado com virtualização e animação somente dos GIFs visíveis.
 import { fmtSize, fmtDuration } from './util.js';
 import { t } from './i18n.js';
+import { dominantFromRGBA } from './color.js';
 
 const GAP = 6;
 const THUMB_MAX = 360;
 const THUMB_CACHE = 600;
 
 export class Library {
-  constructor({ scrollEl, canvasEl, api, onOpen, onFav }) {
+  constructor({ scrollEl, canvasEl, api, onOpen, onFav, getRating, getColor, onColor }) {
+    this.getRating = getRating || (() => 0); this.getColor = getColor || (() => null); this.onColor = onColor;
     this.scrollEl = scrollEl; this.canvasEl = canvasEl; this.api = api; this.onOpen = onOpen; this.onFav = onFav;
     this.items = [];
     this.rowHeight = 220;
@@ -40,6 +42,11 @@ export class Library {
     });
     canvasEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { const tEl = e.target.closest('.tile'); if (tEl && !tEl.classList.contains('bad')) this.onOpen(+tEl.dataset.i); }
+    });
+    // foco por Tab/clique também define o item "atual" (atalhos Delete, Ctrl+C, 0–5, F5)
+    canvasEl.addEventListener('focusin', (e) => {
+      const tEl = e.target.closest && e.target.closest('.tile');
+      if (tEl && tEl.dataset.i != null) this.focused = +tEl.dataset.i;
     });
     canvasEl.addEventListener('contextmenu', (e) => {
       const tEl = e.target.closest('.tile');
@@ -133,15 +140,21 @@ export class Library {
     return rows;
   }
 
-  relayout(anchorIndex = null) {
+  availWidth() {
     const style = getComputedStyle(this.canvasEl);
-    const width = Math.floor(this.scrollEl.clientWidth - parseFloat(style.marginLeft) - parseFloat(style.marginRight));
+    return Math.floor(this.scrollEl.clientWidth - parseFloat(style.marginLeft) - parseFloat(style.marginRight));
+  }
+  relayout(anchorIndex = null) {
+    let width = this.availWidth();
     if (width <= 50) { this.pendingLayout = true; this.clearRendered(); this.rows = []; this.totalHeight = 0; this.canvasEl.style.height = '0px'; return; }
     this.pendingLayout = false;
-    this.layoutWidth = width;
     this.clearRendered();
     this.rows = this.computeRows(width);
     this.canvasEl.style.height = this.totalHeight + 'px';
+    // a nova altura pode fazer a barra de rolagem vertical aparecer/sumir e mudar a largura útil: refaz uma vez
+    const w2 = this.availWidth();
+    if (w2 > 50 && w2 !== width) { width = w2; this.rows = this.computeRows(width); this.canvasEl.style.height = this.totalHeight + 'px'; }
+    this.layoutWidth = width;
     this.rowOf = new Int32Array(this.items.length);
     this.rows.forEach((r, ri) => r.items.forEach((it) => { this.rowOf[it.i] = ri; }));
     const ar = anchorIndex != null && this.items.length ? this.rows[this.rowOf[Math.min(anchorIndex, this.items.length - 1)]] : null;
@@ -158,10 +171,10 @@ export class Library {
     if (!this.items.length && !this.pendingLayout) return;
     clearTimeout(this._rz);
     this._rz = setTimeout(() => {
-      const w = Math.floor(this.scrollEl.clientWidth);
+      const w = this.availWidth();
       if (w <= 50) return;
-      if (w === this._lastW && !this.pendingLayout) { this.schedule(); return; }
-      this._lastW = w; this.relayout(this.pendingLayout ? 0 : this.anchor()); this.schedule();
+      if (w === this.layoutWidth && !this.pendingLayout) { this.schedule(); return; }
+      this.relayout(this.pendingLayout ? 0 : this.anchor()); this.schedule();
     }, 80);
   }
 
@@ -236,7 +249,7 @@ export class Library {
       meta.firstChild.textContent = item.name;
       const dur = item.duration ? ' · ' + fmtDuration(item.duration) : '';
       meta.lastChild.textContent = `${item.w}×${item.h} · ${fmtSize(item.size)}${dur}`;
-      el.appendChild(meta);
+      el.appendChild(meta); el._meta = meta;
       const fav = document.createElement('button');
       fav.className = 'fav-btn'; fav.type = 'button'; fav.title = 'F';
       fav.innerHTML = '<svg class="i" width="16" height="16" viewBox="0 0 24 24"><path d="M12 3.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.6 7.2 18.1l.9-5.4L4.2 8.9l5.4-.8z" fill="currentColor" stroke="none"/></svg>';
@@ -259,7 +272,7 @@ export class Library {
     }
     el._item = item;
     if (this.selected.has(it.i)) el.classList.add('selected');
-    this.syncFav(el);
+    this.syncFav(el); this.syncBadges(el);
     this.canvasEl.appendChild(el);
     this.rendered.set(it.i, el);
     if (item.valid && el._img) {
@@ -315,9 +328,37 @@ export class Library {
   }
   setExternalPause(p) { this.externalPause = p; this.setPaused(p || document.hidden); }
 
+  // estrelas e ponto de cor no tile (atualizado sem recriar o tile)
+  syncBadges(el) {
+    if (!el || !el._item || !el._meta) return;
+    const item = el._item, r = this.getRating(item) || 0;
+    let rt = el._meta.querySelector('.rt');
+    if (r > 0) { if (!rt) { rt = document.createElement('span'); rt.className = 'rt'; el._meta.firstChild.after(rt); } rt.textContent = '★'.repeat(r); rt.title = t('rateN').replace('{n}', r); }
+    else if (rt) rt.remove();
+    const c = this.getColor(item);
+    let dot = el.querySelector('.cdot');
+    if (c && c.hex) { if (!dot) { dot = document.createElement('span'); dot.className = 'cdot'; el.appendChild(dot); } dot.style.background = c.hex; dot.title = t('color_' + c.bucket); }
+    else if (dot) dot.remove();
+  }
+  refreshBadges(item) {
+    for (const el of this.rendered.values()) if (!item || el._item === item || (el._item && el._item.path === item.path)) this.syncBadges(el);
+  }
+  // cor dominante do 1º quadro, calculada uma vez a partir da imagem já carregada (32×32 px: barato)
+  computeColor(img, item) {
+    if (!this.onColor || this.getColor(item)) return;
+    try {
+      const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, 32, 32);
+      const res = dominantFromRGBA(ctx.getImageData(0, 0, 32, 32).data);
+      if (res) this.onColor(item, res);
+    } catch { /* imagem sem CORS ou sem quadro: ignora */ }
+  }
+
   onImgLoad(el, img, item) {
     el.classList.remove('loading');
     if (img.dataset.mode !== 'gif' || !el._active) return;
+    this.computeColor(img, item);
     if (this.thumbs.has(item.path)) return;
     try {
       const nw = img.naturalWidth, nh = img.naturalHeight;

@@ -1,3 +1,4 @@
+import { EXTRA } from './i18n-extra.js';
 // NyanGIF i18n — pt-BR default
 export const LOCALES = {
   "pt-BR": {
@@ -78,7 +79,7 @@ export const LOCALES = {
     extractFrames: "Extrair quadros",
     extractOk: "Quadros extraídos para",
     crop: "Cortar",
-    exportEdited: "Exportar GIF editado",
+    exportEdited: "Exportar editado…",
     convertWebp: "Converter para WebP",
     convertMp4: "Converter para MP4",
     noFfmpeg: "O ffmpeg não foi encontrado no PATH. A conversão para MP4/WebP precisa do ffmpeg instalado no sistema. Extração de quadros e exportação de GIF (recorte/velocidade) funcionam sem ele.",
@@ -186,7 +187,7 @@ export const LOCALES = {
     extractFrames: "Extract frames",
     extractOk: "Frames extracted to",
     crop: "Crop",
-    exportEdited: "Export edited GIF",
+    exportEdited: "Export edited…",
     convertWebp: "Convert to WebP",
     convertMp4: "Convert to MP4",
     noFfmpeg: "ffmpeg was not found on PATH. MP4/WebP conversion needs ffmpeg installed on the system. Frame extraction and GIF export (crop/speed) work without it.",
@@ -294,7 +295,7 @@ export const LOCALES = {
     extractFrames: "Extraer fotogramas",
     extractOk: "Fotogramas extraídos en",
     crop: "Recortar",
-    exportEdited: "Exportar GIF editado",
+    exportEdited: "Exportar editado…",
     convertWebp: "Convertir a WebP",
     convertMp4: "Convertir a MP4",
     noFfmpeg: "No se encontró ffmpeg en el PATH. La conversión a MP4/WebP necesita ffmpeg instalado. Extraer fotogramas y exportar GIF (recorte/velocidad) funcionan sin él.",
@@ -402,7 +403,7 @@ export const LOCALES = {
     extractFrames: "全フレームを書き出す",
     extractOk: "フレームの保存先:",
     crop: "切り抜き",
-    exportEdited: "編集したGIFを書き出す",
+    exportEdited: "編集して書き出す…",
     convertWebp: "WebPに変換",
     convertMp4: "MP4に変換",
     noFfmpeg: "PATH 上に ffmpeg が見つかりません。MP4/WebP 変換にはシステムの ffmpeg が必要です。フレーム抽出と GIF 書き出し（切り抜き/速度）は ffmpeg なしで動作します。",
@@ -433,6 +434,8 @@ export const LOCALES = {
     open: "開く",
   },
 };
+
+for (const [id, extra] of Object.entries(EXTRA)) LOCALES[id] = { ...extra, ...LOCALES[id] };
 
 export const LANGS = [
   { id: "pt-BR", label: "Português (Brasil)" },
