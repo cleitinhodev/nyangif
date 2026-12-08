@@ -1,4 +1,5 @@
 import { EXTRA } from './i18n-extra.js';
+import { EXTRA031 } from './i18n-031.js';
 // NyanGIF i18n — pt-BR default
 export const LOCALES = {
   "pt-BR": {
@@ -436,6 +437,7 @@ export const LOCALES = {
 };
 
 for (const [id, extra] of Object.entries(EXTRA)) LOCALES[id] = { ...extra, ...LOCALES[id] };
+for (const [id, extra] of Object.entries(EXTRA031)) LOCALES[id] = { ...LOCALES[id], ...extra }; // 0.3.1: sobrescreve
 
 export const LANGS = [
   { id: "pt-BR", label: "Português (Brasil)" },

@@ -1,18 +1,19 @@
 {
   "name": "nyangif",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "NyanGIF — visualizador de GIFs, WebP animado e APNG otimizado para Windows",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "amostras": "python3 tools/gerar_amostras.py",
-    "test": "node tests/e2e.js && node tests/e2e-030.js && node tests/e2e-ai.js",
+    "test": "node tests/unit-031.js && node tests/e2e.js && node tests/e2e-030.js && node tests/e2e-enhance.js && node tests/e2e-ai.js",
     "dist": "electron-builder --win nsis portable zip --publish never",
     "dist:instalador": "electron-builder --win nsis --publish never",
     "dist:portatil": "electron-builder --win portable --publish never",
     "dist:zip": "electron-builder --win zip --publish never",
     "test:030": "node tests/e2e-030.js",
-    "test:ia": "node tests/e2e-ai.js"
+    "test:ia": "node tests/e2e-ai.js",
+    "test:melhorar": "node tests/unit-031.js && node tests/e2e-enhance.js"
   },
   "author": "cleitinhodev / Bugzinho",
   "license": "MIT",

@@ -361,7 +361,8 @@ print(m)`) <= 64);
   // atualizações (repositório privado)
   await page.click('#btnCheckUpdates'); await sleep(300);
   ok('Verificar atualizações explica que o repositório é privado', /privado/.test(await page.innerText('#updateNote')) && await page.isDisabled('#autoUpdate'), await page.innerText('#updateNote'));
-  ok('Sobre mostra a versão 0.3.0', await (async () => { await page.click('#btnAbout'); const t = await page.innerText('#aboutVersion'); await page.click('#aboutClose'); return /0\.3\.0/.test(t); })());
+  const PKG_VERSION = require(path.join(ROOT, 'package.json')).version;
+  ok(`Sobre mostra a versão do package.json (${PKG_VERSION})`, await (async () => { await page.click('#btnAbout'); const t = await page.innerText('#aboutVersion'); await page.click('#aboutClose'); return t.includes(PKG_VERSION); })());
 
   // =============== 3. criar: imagens, vídeo, juntar ===============
   await page.click('#btnTools'); await page.click('#toolsMenu [data-act="create-images"]'); await page.waitForSelector('#createDlg:not(.hidden)');
@@ -420,7 +421,7 @@ print(m)`) <= 64);
   const cardA = await page.evaluate(() => [...__giflib.webUI.items.values()].find((it) => /\/img\/a\.gif$/.test(it.url)).id);
   const cardB = await page.evaluate(() => [...__giflib.webUI.items.values()].find((it) => /\/img\/b\.webp$/.test(it.url)).id);
   await page.click(`.web-card[data-id="${cardA}"]`); await page.click(`.web-card[data-id="${cardB}"]`);
-  await page.click('#webSaveSel'); await waitFor(() => fs.readdirSync(WEBDEST).length === 2, 5000);
+  await page.click('#webSaveSel'); await waitFor(() => { const f = fs.readdirSync(WEBDEST); return f.length === 2 && f.every((x) => !x.endsWith('.part')); }, 20000);
   ok('Baixar selecionados salva os 2 escolhidos', fs.readdirSync(WEBDEST).sort().join() === 'a.gif,b.webp', fs.readdirSync(WEBDEST).join());
   await clearToast(page); await page.click('#webSaveAll'); await waitFor(async () => /repetid|existiam/.test(await toastText(page)), 5000);
   const files1 = fs.readdirSync(WEBDEST).sort();
@@ -519,7 +520,7 @@ print(m)`) <= 64);
   await app.close();
 
   const pkg = require(path.join(ROOT, 'package.json'));
-  ok('package.json: versão 0.3.0, associações .gif/.webp e publish never', pkg.version === '0.3.0' && pkg.build.fileAssociations.map((a) => a.ext).join() === 'gif,webp' && /--publish never/.test(pkg.scripts.dist));
+  ok(`package.json: versão 0.3.x (${pkg.version}), associações .gif/.webp e publish never`, /^0\.3\.\d+$/.test(pkg.version) && pkg.build.fileAssociations.map((a) => a.ext).join() === 'gif,webp' && /--publish never/.test(pkg.scripts.dist));
 
   const relevant = errors.filter((e) => !/Autofill|Electron Security Warning|ERR_ABORTED/.test(e));
   ok('Nenhum erro/aviso no console do app', relevant.length === 0, relevant.slice(0, 6).join(' || '));

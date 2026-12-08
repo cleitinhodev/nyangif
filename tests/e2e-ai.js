@@ -148,6 +148,35 @@ print(min(xs) if xs else -1)`);
   const iw = gifInfo(outW);
   ok('waifu2x salvo como WebP animado', iw.format === 'WEBP' && iw.n === 12 && iw.w === 192 && iw.durs.every((d) => d === 100), JSON.stringify(iw));
 
+  // ---------- 3b. Real-CUGAN (0.3.1): GPU (lavapipe), processador real, teste de placa; RIFE anime ----------
+  await openAi(page); await pickTool(page, 'realcugan'); await page.selectOption('#aiCuganScale', '2'); await page.selectOption('#aiCuganNoise', '-1'); await page.selectOption('#aiFormat', 'gif');
+  await runAndWait(page, 600000);
+  ok('Real-CUGAN 2x (baixado e verificado) na GPU Vulkan: 192×128, 12 quadros', /→ 192×128, 12 quadros/.test(await page.innerText('#aiResultInfo')) && /llvmpipe/.test(await page.innerText('#aiResultInfo')) && fs.existsSync(path.join(UD, 'ai-tools', 'realcugan-20220728', '.nyangif-ok')), (await status(page)) + ' | ' + await page.innerText('#aiResultInfo'));
+  const markC = JSON.parse(fs.readFileSync(path.join(UD, 'ai-tools', 'realcugan-20220728', '.nyangif-ok'), 'utf8'));
+  ok('Real-CUGAN: SHA-256 do pacote oficial conferido', markC.sha256 === 'd745174bd04c0232c89d935b74799311008fda06bea4195f61be5f0f3cc087cb');
+  await page.click('#aiDiscard');
+  await page.click('#aiTestGpu');
+  await page.waitForFunction(() => /Será usado|Nenhuma configuração/.test(document.querySelector('#aiTestResult').textContent), null, { timeout: 300000 });
+  const trR = await page.innerText('#aiTestResult');
+  ok('"Testar placa" com o binário real: placa Vulkan aprovada', /✔ llvmpipe/.test(trR) && /Será usado: llvmpipe/.test(trR), trR.replace(/\n/g, ' / '));
+  await page.selectOption('#aiDevice', 'cpu');
+  await runAndWait(page, 600000);
+  const outCpu = path.join(OUT, 'quadrado_cugan_cpu.gif'); await stubSave(app, outCpu);
+  ok('Real-CUGAN no processador (-g -1, binário real) conclui', /→ 192×128, 12 quadros/.test(await page.innerText('#aiResultInfo')) && /CPU/.test(await page.innerText('#aiResultInfo')), await page.innerText('#aiResultInfo'));
+  await page.click('#aiSave'); await waitFor(() => fs.existsSync(outCpu), 10000);
+  const chromaC = py(`
+from PIL import Image
+im = Image.open(${JSON.stringify(outCpu)}).convert('RGB'); px = im.getpixel((40, 60)); print(max(px) - min(px))`);
+  ok('Resultado no processador tem as cores certas', +chromaC > 100, 'croma=' + chromaC);
+  await openAi(page); await page.selectOption('#aiDevice', 'auto');
+  await pickTool(page, 'rife'); await page.selectOption('#aiFactor', '2'); await page.selectOption('#aiRifeModel', 'rife-anime');
+  await runAndWait(page, 900000);
+  ok('RIFE modelo anime 2x: 24 quadros', /→ 96×64, 24 quadros/.test(await page.innerText('#aiResultInfo')), (await status(page)) + ' | ' + await page.innerText('#aiResultInfo'));
+  await page.click('#aiDiscard'); await page.selectOption('#aiRifeModel', 'rife-v4.6');
+  const cacheF = JSON.parse(fs.readFileSync(path.join(UD, 'ai-gpu-tests.json'), 'utf8'));
+  ok('Autotestes reais aprovados ficam no cache', Object.entries(cacheF).some(([k, v]) => /^realcugan@.*llvmpipe/.test(k) && v.ok) && Object.entries(cacheF).some(([k, v]) => /^rife@.*rife-anime/.test(k) && v.ok), Object.keys(cacheF).join(' ; '));
+  await page.keyboard.press('Escape'); await sleep(200);
+
   // ---------- 4. cancelar ----------
   await openAi(page); await pickTool(page, 'rife'); await page.selectOption('#aiFactor', '4');
   await page.click('#aiGo');
@@ -169,6 +198,9 @@ print(min(xs) if xs else -1)`);
   await runAndWait(page, 900000); clearInterval(p2);
   if (/CPU/.test(await page.innerText('#toast'))) sawCpu = true;
   ok('Sem Vulkan: RIFE cai para a CPU e conclui', sawCpu && await page.isVisible('#aiResult') && /CPU/.test(await page.innerText('#aiResultInfo')), await page.innerText('#aiResultInfo'));
+  await page.click('#aiDiscard'); await pickTool(page, 'realcugan'); await page.selectOption('#aiCuganScale', '2');
+  await runAndWait(page, 600000);
+  ok('Sem Vulkan: Real-CUGAN usa o processador automaticamente', /→ 192×128, 12 quadros/.test(await page.innerText('#aiResultInfo')) && /CPU/.test(await page.innerText('#aiResultInfo')), (await status(page)) + ' | ' + await page.innerText('#aiResultInfo'));
   await page.keyboard.press('Escape'); await sleep(200);
   // remover ferramenta
   page.once('dialog', (d) => d.accept());

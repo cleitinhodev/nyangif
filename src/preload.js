@@ -85,5 +85,9 @@ contextBridge.exposeInMainWorld('api', {
     jobCleanup: (jobId) => ipcRenderer.invoke('ai:job-cleanup', jobId),
     onInstallProgress: (cb) => ipcRenderer.on('ai:install-progress', (_e, m) => cb(m)),
     onJobProgress: (cb) => ipcRenderer.on('ai:job-progress', (_e, m) => cb(m)),
+    devices: (tool) => ipcRenderer.invoke('ai:devices', { tool }),
+    gpuTest: (o) => ipcRenderer.invoke('ai:gpu-test', o),
+    gpuTestCancel: () => ipcRenderer.invoke('ai:gpu-test-cancel'),
+    onTestProgress: (cb) => ipcRenderer.on('ai:test-progress', (_e, m) => cb(m)),
   },
 });

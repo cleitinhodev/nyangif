@@ -86,7 +86,7 @@ const slideshow = new Slideshow(api, {
 });
 const trashUI = new TrashUI(api, { onChanged: (n, restored) => { setTrashCount(n); if (restored) refreshFolder(); } });
 const webUI = new WebImportUI(api, { getSettings: () => settings, persist, libraryRoot: () => currentFolder, onImported: (dir) => afterSave(dir) });
-const aiUI = new AiUI(api, { onSaved: afterSave });
+const aiUI = new AiUI(api, { onSaved: afterSave, getSettings: () => settings, persist });
 const createUI = new CreateUI(api, { getSelection: () => lib.selectedItems(), onSaved: afterSave });
 installFullscreen(api);
 window.__giflib = { lib, viewer, compare, slideshow, trashUI, webUI, aiUI, createUI, editDlg, colorMap, get settings() { return settings; }, get allItems() { return allItems; }, get currentFolder() { return currentFolder; } };

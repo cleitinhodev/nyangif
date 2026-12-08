@@ -81,10 +81,10 @@ function writeSettings(patch) {
 }
 
 const MENU = {
-  'pt-BR': { file: 'Arquivo', openFolder: 'Abrir pasta…', webImport: 'Importar da Web…', create: 'Criar animação…', trash: 'Lixeira do NyanGIF…', exit: 'Sair', view: 'Exibir', fullscreen: 'Tela cheia', slideshow: 'Apresentação de slides', themeDark: 'Tema escuro', themeLight: 'Tema claro', tools: 'Ferramentas', ai: 'Ferramentas de IA…', help: 'Ajuda', about: 'Sobre o NyanGIF', updates: 'Verificar atualizações', site: 'Site', repo: 'Repositório', donate: 'Donate' },
-  en: { file: 'File', openFolder: 'Open folder…', webImport: 'Import from the web…', create: 'Create animation…', trash: 'NyanGIF trash…', exit: 'Quit', view: 'View', fullscreen: 'Full screen', slideshow: 'Slideshow', themeDark: 'Dark theme', themeLight: 'Light theme', tools: 'Tools', ai: 'AI tools…', help: 'Help', about: 'About NyanGIF', updates: 'Check for updates', site: 'Website', repo: 'Repository', donate: 'Donate' },
-  es: { file: 'Archivo', openFolder: 'Abrir carpeta…', webImport: 'Importar de la web…', create: 'Crear animación…', trash: 'Papelera de NyanGIF…', exit: 'Salir', view: 'Ver', fullscreen: 'Pantalla completa', slideshow: 'Presentación', themeDark: 'Tema oscuro', themeLight: 'Tema claro', tools: 'Herramientas', ai: 'Herramientas de IA…', help: 'Ayuda', about: 'Acerca de NyanGIF', updates: 'Buscar actualizaciones', site: 'Sitio', repo: 'Repositorio', donate: 'Donar' },
-  ja: { file: 'ファイル', openFolder: 'フォルダーを開く…', webImport: 'Web から取り込む…', create: 'アニメーションを作成…', trash: 'NyanGIF のごみ箱…', exit: '終了', view: '表示', fullscreen: '全画面', slideshow: 'スライドショー', themeDark: 'ダークテーマ', themeLight: 'ライトテーマ', tools: 'ツール', ai: 'AI ツール…', help: 'ヘルプ', about: 'NyanGIF について', updates: 'アップデートを確認', site: 'サイト', repo: 'リポジトリ', donate: '寄付' },
+  'pt-BR': { file: 'Arquivo', openFolder: 'Abrir pasta…', webImport: 'Importar da Web…', create: 'Criar animação…', trash: 'Lixeira do NyanGIF…', exit: 'Sair', view: 'Exibir', fullscreen: 'Tela cheia', slideshow: 'Apresentação de slides', themeDark: 'Tema escuro', themeLight: 'Tema claro', tools: 'Ferramentas', ai: 'Melhorar…', help: 'Ajuda', about: 'Sobre o NyanGIF', updates: 'Verificar atualizações', site: 'Site', repo: 'Repositório', donate: 'Donate' },
+  en: { file: 'File', openFolder: 'Open folder…', webImport: 'Import from the web…', create: 'Create animation…', trash: 'NyanGIF trash…', exit: 'Quit', view: 'View', fullscreen: 'Full screen', slideshow: 'Slideshow', themeDark: 'Dark theme', themeLight: 'Light theme', tools: 'Tools', ai: 'Enhance…', help: 'Help', about: 'About NyanGIF', updates: 'Check for updates', site: 'Website', repo: 'Repository', donate: 'Donate' },
+  es: { file: 'Archivo', openFolder: 'Abrir carpeta…', webImport: 'Importar de la web…', create: 'Crear animación…', trash: 'Papelera de NyanGIF…', exit: 'Salir', view: 'Ver', fullscreen: 'Pantalla completa', slideshow: 'Presentación', themeDark: 'Tema oscuro', themeLight: 'Tema claro', tools: 'Herramientas', ai: 'Mejorar…', help: 'Ayuda', about: 'Acerca de NyanGIF', updates: 'Buscar actualizaciones', site: 'Sitio', repo: 'Repositorio', donate: 'Donar' },
+  ja: { file: 'ファイル', openFolder: 'フォルダーを開く…', webImport: 'Web から取り込む…', create: 'アニメーションを作成…', trash: 'NyanGIF のごみ箱…', exit: '終了', view: '表示', fullscreen: '全画面', slideshow: 'スライドショー', themeDark: 'ダークテーマ', themeLight: 'ライトテーマ', tools: 'ツール', ai: '高画質化…', help: 'ヘルプ', about: 'NyanGIF について', updates: 'アップデートを確認', site: 'サイト', repo: 'リポジトリ', donate: '寄付' },
 };
 const UPDATE_MSG = {
   'pt-BR': { title: 'Atualizações', private: 'A atualização automática está desativada nesta versão.\n\nO repositório do NyanGIF ainda é privado, então o app não consegue consultar novas versões sozinho. Quando houver uma versão nova, baixe o instalador pelo site ou pelo repositório.', dev: 'Verificação disponível apenas no app instalado.', none: 'Você já está na versão mais recente.', available: 'Nova versão disponível: ', error: 'Não foi possível verificar agora: ' },
@@ -267,7 +267,7 @@ function setupModules() {
   require('./main/trash')({ app, ipcMain, shell, insideLibrary, getLibraryRoot, writeLog });
   require('./main/clipboard')({ ipcMain, clipboard, ClipboardItem, nativeImage, canRead, writeLog });
   webImport = require('./main/webimport')({ app, ipcMain, BrowserWindow, session, shell, getWin, getLibraryRoot, isAllowedDest, addAllowedDest: (d) => allowedDests.add(path.resolve(d)), writeLog });
-  const ai = require('./main/aitools')({ app, ipcMain, getWin, writeLog });
+  const ai = require('./main/aitools')({ app, ipcMain, getWin, writeLog, findFfmpeg });
   for (const tl of Object.values(ai.TOOLS)) ALLOWED_URLS.add(tl.home);
   ALLOWED_URLS.add('https://ffmpeg.org/download.html');
   updater = require('./main/updater')({ app, ipcMain, readSettings, writeLog });
@@ -323,7 +323,7 @@ function registerProtocol() {
   });
 }
 
-const SETTING_KEYS = ['rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags', 'ratings', 'watched', 'autoUpdate', 'slideshow', 'webImport', 'editOptions'];
+const SETTING_KEYS = ['rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags', 'ratings', 'watched', 'autoUpdate', 'slideshow', 'webImport', 'editOptions', 'enhance'];
 
 function registerIpc() {
   ipcMain.handle('settings:get', async () => {
