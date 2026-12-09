@@ -1,0 +1,18 @@
+{
+  "contract": 1,
+  "name": { "pt-BR": "Exemplo: pixel nítido 2×–4× (Python)", "en": "Example: crisp pixels 2×–4× (Python)" },
+  "description": {
+    "pt-BR": "Amplia pelo vizinho mais próximo usando só a biblioteca padrão do Python 3 (precisa do Python instalado). Mostra o uso de .bat/.sh.",
+    "en": "Nearest-neighbour upscale using only the Python 3 standard library (needs Python installed). Shows how to use .bat/.sh wrappers."
+  },
+  "type": "upscale",
+  "scales": [2, 3, 4],
+  "version": "1.0.0",
+  "author": "NyanGIF",
+  "command": {
+    "win32": ["run.bat"],
+    "linux": ["sh", "run.sh"],
+    "darwin": ["sh", "run.sh"]
+  },
+  "timeoutSec": 900
+}

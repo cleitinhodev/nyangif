@@ -20,7 +20,7 @@ const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond }); c
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function launch() {
-  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, GIFLIB_USERDATA: UD } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, NYANGIF_FORCE_LOCALE: 'pt-BR', GIFLIB_USERDATA: UD } });
   app.process().stderr.on('data', (d) => { const s = String(d); if (/error/i.test(s) && !/dbus|gles|viz|gpu|vaapi|egl|gbm|DevTools|angle|libva|XGetWindowAttributes|x11_software_bitmap/i.test(s)) errors.push('[main] ' + s.trim()); });
   const page = await app.firstWindow();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()} @${(m.location().url || '').slice(0, 90)}`); });

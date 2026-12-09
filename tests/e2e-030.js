@@ -25,7 +25,7 @@ const py = (code) => execSync(`python3 - <<'PY'\n${code}\nPY`).toString().trim()
 const waitFor = async (fn, ms = 8000, step = 100) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(step); } return null; };
 
 async function launch(extraEnv = {}, args = []) {
-  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox', ...args], env: { ...process.env, GIFLIB_USERDATA: UD, GIFLIB_NO_DIALOGS: '1', ...extraEnv } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox', ...args], env: { ...process.env, NYANGIF_FORCE_LOCALE: 'pt-BR', GIFLIB_USERDATA: UD, GIFLIB_NO_DIALOGS: '1', ...extraEnv } });
   app.process().stderr.on('data', (d) => { const s = String(d); if (/error/i.test(s) && !/dbus|gles|viz|gpu|vaapi|egl|gbm|DevTools|angle|libva|XGetWindowAttributes|x11_software_bitmap|vulkan|vk|mesa|lavapipe/i.test(s)) errors.push('[main] ' + s.trim()); });
   const page = await app.firstWindow();
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()} @${(m.location().url || '').slice(0, 90)}`); });
@@ -507,7 +507,7 @@ print(m)`) <= 64);
   await waitFor(() => page.evaluate(() => __giflib.viewer.isOpen && __giflib.viewer.n === 12), 10000);
   ok('"Abrir com": arquivo passado ao iniciar abre direto no visualizador', await page.evaluate(() => __giflib.viewer.isOpen && __giflib.viewer.item.name === 'animado.webp'));
   ok('"Abrir com": a pasta do arquivo vira a biblioteca', (await page.evaluate(() => __giflib.currentFolder)) === LIB);
-  const second = spawn(require('electron'), [ROOT, '--no-sandbox', path.join(LIB, 'teste_quadros.gif')], { env: { ...process.env, GIFLIB_USERDATA: UD }, stdio: 'ignore' });
+  const second = spawn(require('electron'), [ROOT, '--no-sandbox', path.join(LIB, 'teste_quadros.gif')], { env: { ...process.env, NYANGIF_FORCE_LOCALE: 'pt-BR', GIFLIB_USERDATA: UD }, stdio: 'ignore' });
   const secondExit = await new Promise((r) => { const t = setTimeout(() => r('timeout'), 15000); second.on('exit', (c) => { clearTimeout(t); r(c); }); });
   await waitFor(() => page.evaluate(() => __giflib.viewer.item && __giflib.viewer.item.name === 'teste_quadros.gif'), 8000);
   ok('Segunda instância entrega o arquivo à janela aberta e sai', secondExit === 0 && await page.evaluate(() => __giflib.viewer.item.name === 'teste_quadros.gif'), 'saída: ' + secondExit);
@@ -520,7 +520,7 @@ print(m)`) <= 64);
   await app.close();
 
   const pkg = require(path.join(ROOT, 'package.json'));
-  ok(`package.json: versão 0.3.x (${pkg.version}), associações .gif/.webp e publish never`, /^0\.3\.\d+$/.test(pkg.version) && pkg.build.fileAssociations.map((a) => a.ext).join() === 'gif,webp' && /--publish never/.test(pkg.scripts.dist));
+  ok(`package.json: versão estável 1.x (${pkg.version}), associações .gif/.webp e publish never`, /^1\.\d+\.\d+$/.test(pkg.version) && pkg.build.fileAssociations.map((a) => a.ext).join() === 'gif,webp' && /--publish never/.test(pkg.scripts.dist) && /--publish never/.test(pkg.scripts['dist:linux']));
 
   const relevant = errors.filter((e) => !/Autofill|Electron Security Warning|ERR_ABORTED/.test(e));
   ok('Nenhum erro/aviso no console do app', relevant.length === 0, relevant.slice(0, 6).join(' || '));

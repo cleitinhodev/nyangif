@@ -1,0 +1,22 @@
+{
+  "contract": 1,
+  "name": { "pt-BR": "Exemplo: cores (JavaScript)", "en": "Example: colours (JavaScript)" },
+  "description": {
+    "pt-BR": "Inverte as cores, deixa em cinza ou em sépia. Roda com o próprio NyanGIF: nada para instalar.",
+    "en": "Inverts colours, or turns them gray or sepia. Runs with NyanGIF itself: nothing to install."
+  },
+  "type": "filter",
+  "version": "1.0.0",
+  "author": "NyanGIF",
+  "command": { "default": ["{node}", "cores.js"] },
+  "timeoutSec": 300,
+  "params": [
+    { "id": "efeito", "type": "select", "label": { "pt-BR": "Efeito", "en": "Effect" }, "default": "inverter",
+      "options": [
+        { "value": "inverter", "label": { "pt-BR": "Inverter", "en": "Invert" } },
+        { "value": "cinza", "label": { "pt-BR": "Cinza", "en": "Grayscale" } },
+        { "value": "sepia", "label": { "pt-BR": "Sépia", "en": "Sepia" } }
+      ] },
+    { "id": "intensidade", "type": "number", "label": { "pt-BR": "Intensidade (%)", "en": "Strength (%)" }, "min": 0, "max": 100, "step": 10, "default": 100 }
+  ]
+}

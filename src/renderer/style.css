@@ -110,7 +110,25 @@ button:hover { filter: brightness(1.08); }
 .lib-body { display: flex; flex: 1; min-height: 0; }
 .sidebar {
   width: 232px; flex-shrink: 0; overflow: auto; padding: 10px; margin: 0 0 8px 8px; border-radius: 14px;
+  transition: width .24s cubic-bezier(.2,.7,.2,1), padding .24s cubic-bezier(.2,.7,.2,1), margin .24s cubic-bezier(.2,.7,.2,1), opacity .18s ease, border-color .24s, border-width .24s;
 }
+/* conteúdo com largura fixa: durante a animação ele é cortado, não reorganizado */
+.sidebar > * { min-width: 190px; }
+.sidebar { overflow-x: hidden; overflow-y: auto; }
+.sidebar .side-head .side-collapse { width: 30px; margin: 0; text-align: center; }
+.side-head { display: flex; align-items: center; gap: 6px; margin: -2px 0 6px; position: sticky; top: -10px; z-index: 1; padding: 4px 0; background: color-mix(in srgb, var(--panel) 92%, var(--accent)); }
+.side-head-title { flex: 1; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.side-collapse { width: 30px; height: 26px; padding: 0; display: inline-grid; place-items: center; flex-shrink: 0; }
+.side-collapse .i, .side-expand .i { width: 14px; height: 14px; }
+.side-expand {
+  width: 0; flex-shrink: 0; padding: 0; margin: 0 0 8px; border: 0; border-radius: 0 10px 10px 0; opacity: 0; overflow: hidden; pointer-events: none;
+  display: grid; place-items: center; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, var(--accent));
+  transition: width .24s cubic-bezier(.2,.7,.2,1), opacity .2s ease, color .15s, box-shadow .15s;
+}
+.side-expand:hover, .side-expand:focus-visible { color: var(--text); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent); }
+.lib-body.side-collapsed .sidebar { width: 0; padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; opacity: 0; overflow: hidden; border-color: transparent; border-width: 0; box-shadow: none; }
+.lib-body.side-collapsed .side-expand { width: 18px; opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .sidebar, .side-expand { transition: none; } }
 .sidebar h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
 .side-link, .sidebar button.ghost { width: 100%; text-align: left; margin-bottom: 4px; }
 .side-link.active { background: linear-gradient(90deg, var(--accent3), var(--accent2)); color: #fff; border-color: transparent; }
@@ -367,3 +385,19 @@ legend { color: var(--muted); font-size: 12px; text-transform: uppercase; letter
 @media (prefers-reduced-motion: reduce) { .ss-img, .progress > div { transition: none; } .web-card.state-loading::after, .progress.indeterminate > div { animation: none; } }
 .err-text { color: var(--danger); }
 .note a.ext, a.ext { color: var(--accent2); text-decoration: underline; cursor: pointer; }
+.lib-body.no-anim .sidebar, .lib-body.no-anim .side-expand { transition: none !important; }
+/* 1.0.0: pasta dos modelos e scripts personalizados */
+.ai-models-bar, .scripts-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.ai-models-bar #aiModelsInfo { overflow-wrap: anywhere; }
+.scr-warn { margin: 6px 0 8px; }
+.scr-warn p { margin: 4px 0 6px; }
+.scr-warn.acked { opacity: .82; }
+.scr-warn.acked p { display: none; }
+.ai-card.scr-bad { opacity: .7; cursor: default; }
+.ai-card .scr-err { color: var(--danger, #ff5d7a); }
+.ai-card .scr-meta { font-size: 11px; }
+.ai-tag.script { background: color-mix(in srgb, var(--accent2) 22%, transparent); }
+.scr-help { margin: 6px 0 4px; }
+.scr-help summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.scr-help ul { margin: 6px 0; padding-left: 18px; }
+.scr-help code { font-size: 11px; background: color-mix(in srgb, var(--panel) 70%, var(--accent)); padding: 0 4px; border-radius: 4px; }

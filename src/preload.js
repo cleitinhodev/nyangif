@@ -89,5 +89,14 @@ contextBridge.exposeInMainWorld('api', {
     gpuTest: (o) => ipcRenderer.invoke('ai:gpu-test', o),
     gpuTestCancel: () => ipcRenderer.invoke('ai:gpu-test-cancel'),
     onTestProgress: (cb) => ipcRenderer.on('ai:test-progress', (_e, m) => cb(m)),
+    openModelsFolder: () => ipcRenderer.invoke('ai:open-models-folder'),
+    models: () => ipcRenderer.invoke('ai:models'),
+  },
+  scripts: {
+    list: () => ipcRenderer.invoke('scripts:list'),
+    ack: (yes) => ipcRenderer.invoke('scripts:ack', !!yes),
+    openFolder: () => ipcRenderer.invoke('scripts:open-folder'),
+    install: (o) => ipcRenderer.invoke('scripts:install', o || {}),
+    installExamples: () => ipcRenderer.invoke('scripts:install-examples'),
   },
 });

@@ -167,6 +167,14 @@ export class Library {
     return ans;
   }
 
+  // relayout imediato (fim da animação da barra lateral): sem esperar o debounce do ResizeObserver
+  reflow() {
+    clearTimeout(this._rz);
+    const w = this.availWidth();
+    if (w <= 50 || (!this.items.length && !this.pendingLayout)) return;
+    if (w !== this.layoutWidth || this.pendingLayout) this.relayout(this.pendingLayout ? 0 : this.anchor());
+    this.schedule();
+  }
   onResize() {
     if (!this.items.length && !this.pendingLayout) return;
     clearTimeout(this._rz);

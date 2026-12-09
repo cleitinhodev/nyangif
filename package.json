@@ -1,21 +1,27 @@
 {
   "name": "nyangif",
-  "version": "0.3.1",
-  "description": "NyanGIF — visualizador de GIFs, WebP animado e APNG otimizado para Windows",
+  "version": "1.0.0",
+  "description": "NyanGIF — GIF, animated WebP and APNG viewer and library (Windows and Linux)",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "amostras": "python3 tools/gerar_amostras.py",
-    "test": "node tests/unit-031.js && node tests/e2e.js && node tests/e2e-030.js && node tests/e2e-enhance.js && node tests/e2e-ai.js",
+    "test": "node tests/unit-031.js && node tests/unit-100.js && node tests/e2e.js && node tests/e2e-030.js && node tests/e2e-enhance.js && node tests/e2e-ai.js && node tests/e2e-100.js",
     "dist": "electron-builder --win nsis portable zip --publish never",
     "dist:instalador": "electron-builder --win nsis --publish never",
     "dist:portatil": "electron-builder --win portable --publish never",
     "dist:zip": "electron-builder --win zip --publish never",
     "test:030": "node tests/e2e-030.js",
     "test:ia": "node tests/e2e-ai.js",
-    "test:melhorar": "node tests/unit-031.js && node tests/e2e-enhance.js"
+    "test:melhorar": "node tests/unit-031.js && node tests/e2e-enhance.js",
+    "test:100": "node tests/unit-100.js && node tests/e2e-100.js",
+    "dist:linux": "electron-builder --linux AppImage tar.gz deb --publish never"
   },
-  "author": "cleitinhodev / Bugzinho",
+  "author": {
+    "name": "CleitinhoDEV (Bugzinho)",
+    "email": "cleitinhodev@users.noreply.github.com",
+    "url": "https://www.bugzinho.com/"
+  },
   "license": "MIT",
   "devDependencies": {
     "electron": "44.7.0",
@@ -33,6 +39,7 @@
     },
     "files": [
       "src/**/*",
+      "examples/**/*",
       "build/icon.png",
       "build/icon.ico",
       "build/icons/**/*",
@@ -74,11 +81,12 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "shortcutName": "NyanGIF",
-      "language": "1046",
       "installerLanguages": [
+        "en_US",
         "pt_BR"
       ],
-      "artifactName": "NyanGIF-${version}-instalador-${arch}.${ext}"
+      "artifactName": "NyanGIF-${version}-instalador-${arch}.${ext}",
+      "multiLanguageInstaller": true
     },
     "portable": {
       "artifactName": "NyanGIF-${version}-portatil-${arch}.${ext}"
@@ -87,14 +95,14 @@
       {
         "ext": "gif",
         "name": "GIF",
-        "description": "Imagem GIF",
+        "description": "GIF image",
         "role": "Viewer",
         "icon": "build/icon.ico"
       },
       {
         "ext": "webp",
         "name": "WebP",
-        "description": "Imagem WebP",
+        "description": "WebP image",
         "role": "Viewer",
         "icon": "build/icon.ico"
       }
@@ -106,9 +114,59 @@
         "repo": "nyangif",
         "releaseType": "release"
       }
-    ]
+    ],
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Graphics",
+      "synopsis": "GIF / animated WebP viewer and library",
+      "description": "NyanGIF: library and viewer for GIF, animated WebP and APNG, with AI and classic enhancement tools and custom scripts.",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "NyanGIF-${version}-linux-${arch}.${ext}",
+      "executableName": "nyangif",
+      "mimeTypes": [
+        "image/gif",
+        "image/webp",
+        "image/apng"
+      ],
+      "desktop": {
+        "entry": {
+          "Name": "NyanGIF",
+          "Comment": "GIF / animated WebP viewer",
+          "Comment[pt_BR]": "Visualizador de GIF e WebP animado",
+          "StartupWMClass": "NyanGIF"
+        }
+      }
+    },
+    "appImage": {
+      "artifactName": "NyanGIF-${version}-linux-${arch}.AppImage"
+    },
+    "deb": {
+      "artifactName": "NyanGIF-${version}-linux-${arch}.deb",
+      "maintainer": "CleitinhoDEV <cleitinhodev@users.noreply.github.com>",
+      "compression": "gz"
+    }
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
-  }
+  },
+  "homepage": "https://www.bugzinho.com/"
 }

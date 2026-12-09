@@ -78,7 +78,7 @@ async function closeApp(app) {
   await Promise.race([exited, new Promise((r) => setTimeout(r, 15000))]);
 }
 async function launch(env = {}, ud = 'ud') {
-  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, GIFLIB_USERDATA: path.join(TMP, ud), GIFLIB_NO_DIALOGS: '1', GIFLIB_AI_FAKE_DIR: FAKE, FAKE_NCNN_LOG: FLOG, ...env } });
+  const app = await _electron.launch({ executablePath: require('electron'), args: [ROOT, '--no-sandbox'], env: { ...process.env, NYANGIF_FORCE_LOCALE: 'pt-BR', GIFLIB_USERDATA: path.join(TMP, ud), GIFLIB_NO_DIALOGS: '1', GIFLIB_AI_FAKE_DIR: FAKE, FAKE_NCNN_LOG: FLOG, ...env } });
   app.process().stderr.on('data', (d) => { const s = String(d); if (/error/i.test(s) && !/dbus|gles|viz|gpu|vaapi|egl|gbm|DevTools|angle|libva|XGetWindowAttributes|x11_software_bitmap|vulkan|vk|mesa|lavapipe/i.test(s)) errors.push('[main] ' + s.trim()); });
   const page = await app.firstWindow();
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${m.type()}] ${m.text()}`); });

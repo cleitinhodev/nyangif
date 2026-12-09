@@ -1,0 +1,14 @@
+{
+  "contract": 1,
+  "name": { "pt-BR": "Exemplo: mistura de quadros (JavaScript)", "en": "Example: frame blending (JavaScript)" },
+  "description": {
+    "pt-BR": "Interpolação simples: cria quadros intermediários misturando os vizinhos e informa os novos tempos (result.json).",
+    "en": "Simple interpolation: creates in-between frames by blending neighbours and reports the new delays (result.json)."
+  },
+  "type": "interpolate",
+  "factors": [2, 3, 4],
+  "version": "1.0.0",
+  "author": "NyanGIF",
+  "command": { "default": ["{node}", "mistura.js"] },
+  "timeoutSec": 600
+}

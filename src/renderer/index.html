@@ -93,7 +93,11 @@
       <button type="button" id="btnClearAdv" data-i18n="clear">Limpar</button>
     </div>
     <div class="lib-body">
-      <aside id="sidebar" class="sidebar neon-panel">
+      <aside id="sidebar" class="sidebar neon-panel" aria-labelledby="sideHeadTitle">
+        <div class="side-head">
+          <span id="sideHeadTitle" class="side-head-title" data-i18n="sideTitle">Biblioteca</span>
+          <button type="button" id="sideCollapse" class="side-collapse ghost" aria-controls="sidebar" aria-expanded="true" data-i18n-title="sideHideTip" data-i18n-aria="sideHide" title="Ocultar barra lateral (Ctrl+B)" aria-label="Ocultar barra lateral"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
         <button type="button" id="sideAll" class="side-link active" data-i18n="filterAll">Toda a biblioteca</button>
         <button type="button" id="sideFav" class="side-link" data-i18n="filterFavorites">Só favoritos</button>
         <button type="button" id="sideDup" class="side-link" data-i18n="detectDuplicates">Detectar duplicados</button>
@@ -135,6 +139,7 @@
         </label>
         <button type="button" id="btnAbout" class="ghost" data-i18n="about">Sobre</button>
       </aside>
+      <button type="button" id="sideExpand" class="side-expand" aria-controls="sidebar" aria-expanded="false" tabindex="-1" aria-hidden="true" data-i18n-title="sideShowTip" data-i18n-aria="sideShow" title="Mostrar barra lateral (Ctrl+B)" aria-label="Mostrar barra lateral"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div id="scroll" class="scroll">
         <div id="canvas" class="canvas"></div>
         <div id="empty" class="empty hidden"></div>
@@ -419,6 +424,10 @@
       <header class="sheet-head"><h2 data-i18n="aiTitle">Melhorar</h2><span id="aiFile" class="muted"></span><span class="spacer"></span><button type="button" class="ghost sheet-close" data-close="aiDlg" data-i18n="close">Fechar</button></header>
       <div class="ai-scroll">
       <h3 class="ai-group"><span data-i18n="enhGroupAi">Com IA</span> <span class="muted small" data-i18n="aiIntro">Rodam no seu computador. Na primeira vez, o programa é baixado do GitHub oficial do projeto e conferido (SHA-256).</span></h3>
+      <div class="ai-models-bar">
+        <button type="button" id="aiOpenModels" class="ghost" data-i18n="modelsOpenFolder" data-i18n-title="modelsOpenFolderTip">Abrir pasta dos modelos</button>
+        <span id="aiModelsInfo" class="muted small"></span>
+      </div>
       <div class="ai-tools">
         <label class="ai-card"><input type="radio" name="aiTool" value="rife" checked><div><strong data-i18n="aiRife">Interpolação de quadros (RIFE)</strong> <span class="ai-tag gpu cpu" data-i18n="enhTagGpuCpu">GPU ou processador</span><p class="muted small" data-i18n="aiRifeDesc">Cria quadros intermediários: a animação fica mais fluida. Os tempos de cada quadro são divididos.</p>
           <label class="field-inline"><span data-i18n="aiFactor">Fator</span><select id="aiFactor"><option value="2">2×</option><option value="4">4×</option></select></label>
@@ -456,6 +465,24 @@
         <label class="ai-card"><input type="radio" name="aiTool" value="mi"><div><strong data-i18n="enhMi">Interpolação com ffmpeg (movimento)</strong> <span class="ai-tag" data-i18n="enhTagFfmpeg">precisa do ffmpeg</span><p class="muted small" data-i18n="enhMiDesc">Estima o movimento entre quadros (minterpolate) e gera uma animação a taxa constante (até 50 qps).</p>
           <label class="field-inline"><span data-i18n="aiFactor">Fator</span><select id="enhMiFactor"><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div></label>
       </div>
+      <h3 class="ai-group"><span data-i18n="scrGroup">Scripts personalizados</span> <span class="muted small" data-i18n="scrGroupDesc">Ligue seus próprios modelos ou processadores por meio de um script.</span></h3>
+      <div id="scrWarn" class="note warn scr-warn" role="note">
+        <strong data-i18n="scrWarnTitle">Atenção: scripts de terceiros podem ser perigosos</strong>
+        <p class="small" data-i18n="scrWarnText">Um script roda no seu computador com as mesmas permissões que você e pode ler, alterar ou apagar arquivos. Rode apenas scripts que você mesmo escreveu ou que vêm de quem você confia. Você é totalmente responsável pelos scripts que instalar e executar.</p>
+        <label class="chk"><input type="checkbox" id="scrAck"><span data-i18n="scrAckLabel">Li o aviso, entendo os riscos e assumo total responsabilidade</span></label>
+      </div>
+      <div class="scripts-bar">
+        <button type="button" id="scrOpenFolder" class="ghost" data-i18n="scrOpenFolder">Abrir pasta de scripts</button>
+        <button type="button" id="scrInstall" class="ghost" data-i18n="scrInstall">Instalar script…</button>
+        <button type="button" id="scrExamples" class="ghost" data-i18n="scrExamples">Instalar exemplos</button>
+        <button type="button" id="scrReload" class="ghost" data-i18n="scrReload">Recarregar</button>
+      </div>
+      <div id="scrList" class="ai-tools"></div>
+      <p id="scrEmpty" class="muted small hidden" data-i18n="scrEmpty">Nenhum script instalado. Use "Instalar exemplos" para ver como funciona, ou coloque a pasta de um script na pasta de scripts.</p>
+      <details id="scrHelpBox" class="scr-help">
+        <summary data-i18n="scrHelpTitle">Como o app executa um script (contrato v1)</summary>
+        <div id="scrHelpBody" class="small"></div>
+      </details>
       </div>
       <div id="aiInstall" class="note"></div>
       <div class="row-actions">

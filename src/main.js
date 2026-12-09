@@ -9,6 +9,7 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { isInside, safeName } = require('./main/util');
 const ff = require('./main/ffmpeg');
+const locale = require('./main/locale');
 
 if (process.env.GIFLIB_USERDATA) app.setPath('userData', process.env.GIFLIB_USERDATA);
 
@@ -67,13 +68,24 @@ const settingsFile = () => path.join(app.getPath('userData'), 'config.json');
 const metaCacheFile = () => path.join(app.getPath('userData'), 'meta-cache.json');
 const DEFAULTS = {
   lastFolder: null, recent: [], rowHeight: 220, sort: 'name-asc', recursive: false,
-  theme: 'dark', lang: 'pt-BR', hoverOnly: false,
+  theme: 'dark', lang: 'auto', hoverOnly: false, sidebarCollapsed: false, settingsVersion: 2,
   favorites: [], collections: [], shortcuts: [], tags: {},
   ratings: {}, watched: [], autoUpdate: false, slideshow: { interval: 4, shuffle: false, fit: true }, webImport: {}, editOptions: {},
 };
 function readSettings() {
-  try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { return { ...DEFAULTS }; }
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch {}
+  if (!raw || typeof raw !== 'object') return { ...DEFAULTS };
+  // 1.0.0: até a 0.3.x o idioma era sempre gravado como 'pt-BR' (padrão). Agora o padrão é seguir o sistema.
+  if (!raw.settingsVersion || raw.settingsVersion < 2) {
+    raw = { ...raw, lang: 'auto', settingsVersion: 2 };
+    try { fs.writeFileSync(settingsFile(), JSON.stringify({ ...DEFAULTS, ...raw }, null, 2)); } catch {} // grava a migração uma vez
+  }
+  return { ...DEFAULTS, ...raw };
 }
+// idioma efetivo da interface (preferência 'auto' = idioma do sistema; sem tradução = inglês)
+const uiLang = (s = readSettings()) => locale.resolveLang(s.lang, locale.systemLanguages(app));
+const L = (key) => locale.mainText(uiLang(), key);
 function writeSettings(patch) {
   const s = { ...readSettings(), ...patch };
   try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2)); } catch (e) { console.error('config:', e.message); }
@@ -93,7 +105,7 @@ const UPDATE_MSG = {
   ja: { title: 'アップデート', private: 'このバージョンでは自動アップデートは無効です。\n\nNyanGIF のリポジトリはまだ非公開のため、アプリが新しいバージョンを自分で確認できません。新しいバージョンが出たら、サイトまたはリポジトリからインストーラーをダウンロードしてください。', dev: 'インストール版でのみ利用できます。', none: '最新バージョンです。', available: '新しいバージョンがあります: ', error: '今は確認できませんでした: ' },
 };
 async function menuCheckUpdates() {
-  const lang = readSettings().lang || 'pt-BR'; const m = UPDATE_MSG[lang] || UPDATE_MSG['pt-BR'];
+  const m = UPDATE_MSG[uiLang()] || UPDATE_MSG.en;
   const r = await updater.check();
   let msg = r.reason === 'PRIVATE' ? m.private : r.reason === 'DEV' ? m.dev : r.ok ? (r.available ? m.available + r.latest : m.none) : m.error + (r.error || '');
   if (win && !win.isDestroyed()) win.webContents.send('menu:update-result', { ...r, message: msg });
@@ -102,7 +114,7 @@ async function menuCheckUpdates() {
 }
 
 function buildMenu(lang) {
-  const t = MENU[lang] || MENU['pt-BR'];
+  const t = MENU[lang] || MENU.en;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: t.file, submenu: [
       { label: t.openFolder, accelerator: 'CmdOrCtrl+O', click: () => win && win.webContents.send('menu:open-folder') },
@@ -267,7 +279,8 @@ function setupModules() {
   require('./main/trash')({ app, ipcMain, shell, insideLibrary, getLibraryRoot, writeLog });
   require('./main/clipboard')({ ipcMain, clipboard, ClipboardItem, nativeImage, canRead, writeLog });
   webImport = require('./main/webimport')({ app, ipcMain, BrowserWindow, session, shell, getWin, getLibraryRoot, isAllowedDest, addAllowedDest: (d) => allowedDests.add(path.resolve(d)), writeLog });
-  const ai = require('./main/aitools')({ app, ipcMain, getWin, writeLog, findFfmpeg });
+  const scripts = require('./main/scripts').setup({ app, ipcMain, shell, dialog, getWin, writeLog, readSettings, writeSettings, uiLang, L, examplesDir: path.join(__dirname, '..', 'examples', 'scripts') });
+  const ai = require('./main/aitools')({ app, ipcMain, getWin, writeLog, findFfmpeg, shell, scripts });
   for (const tl of Object.values(ai.TOOLS)) ALLOWED_URLS.add(tl.home);
   ALLOWED_URLS.add('https://ffmpeg.org/download.html');
   updater = require('./main/updater')({ app, ipcMain, readSettings, writeLog });
@@ -323,7 +336,7 @@ function registerProtocol() {
   });
 }
 
-const SETTING_KEYS = ['rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags', 'ratings', 'watched', 'autoUpdate', 'slideshow', 'webImport', 'editOptions', 'enhance'];
+const SETTING_KEYS = ['sidebarCollapsed', 'rowHeight', 'sort', 'recursive', 'theme', 'lang', 'hoverOnly', 'favorites', 'collections', 'shortcuts', 'tags', 'ratings', 'watched', 'autoUpdate', 'slideshow', 'webImport', 'editOptions', 'enhance'];
 
 function registerIpc() {
   ipcMain.handle('settings:get', async () => {
@@ -336,6 +349,7 @@ function registerIpc() {
     if (s.webImport && s.webImport.dest) { if (await exists(s.webImport.dest)) allowedDests.add(path.resolve(s.webImport.dest)); else s.webImport = { ...s.webImport, dest: null }; }
     s.about = { ...ABOUT_LINKS, version: app.getVersion(), name: 'NyanGIF' };
     s.ffmpeg = !!findFfmpeg();
+    s.langResolved = uiLang(s); s.systemLangs = locale.systemLanguages(app);
     return s;
   });
   ipcMain.handle('settings:set', (_e, patch) => {
@@ -343,8 +357,10 @@ function registerIpc() {
     for (const k of SETTING_KEYS) if (k in patch) allowed[k] = patch[k];
     // o destino da importação web só pode ser uma pasta já autorizada (escolhida no diálogo ou a biblioteca)
     if (allowed.webImport && allowed.webImport.dest && !isAllowedDest(path.resolve(String(allowed.webImport.dest)))) allowed.webImport = { ...allowed.webImport, dest: null };
+    if ('lang' in allowed && allowed.lang !== 'auto' && !locale.SUPPORTED.includes(allowed.lang)) allowed.lang = 'auto';
     const s = writeSettings(allowed);
-    if ('lang' in allowed) buildMenu(allowed.lang);
+    s.langResolved = uiLang(s);
+    if ('lang' in allowed) buildMenu(s.langResolved);
     if ('watched' in allowed) syncWatch();
     return s;
   });
@@ -408,7 +424,7 @@ function registerIpc() {
     const base = String(defaultName || 'export').replace(/[\\/:*?"<>|]/g, '_');
     const r = await dialog.showSaveDialog(win, {
       defaultPath: path.join(libraryRoot || app.getPath('pictures'), base),
-      filters: filters || [{ name: 'All', extensions: ['*'] }],
+      filters: filters || [{ name: L('allFiles'), extensions: ['*'] }],
     });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
     try { if (data) await fsp.writeFile(r.filePath, Buffer.from(data)); return { ok: true, path: r.filePath }; }
@@ -421,7 +437,7 @@ function registerIpc() {
     return r.filePaths[0];
   });
   ipcMain.handle('file:pickImages', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: L('images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] }] });
     if (r.canceled) return [];
     const list = r.filePaths.map((p0) => path.resolve(p0));
     for (const p0 of list) extraReadable.add(p0);
@@ -450,7 +466,7 @@ function registerIpc() {
   // Vídeo -> GIF/WebP (precisa de ffmpeg)
   let videoJob = null;
   ipcMain.handle('video:pick', async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Vídeo', extensions: ['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'gif'] }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: L('video'), extensions: ['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'gif'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     const f = path.resolve(r.filePaths[0]); extraReadable.add(f); return f;
   });
@@ -677,7 +693,7 @@ else {
   app.on('child-process-gone', (_e, d) => writeLog('warn', 'processo filho encerrado: ' + JSON.stringify(d)));
   app.whenReady().then(() => {
     writeLog('info', `NyanGIF ${app.getVersion()} iniciado — Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, ${process.platform} ${require('os').release()} ${process.arch}`);
-    buildMenu(readSettings().lang || 'pt-BR');
+    buildMenu(uiLang());
     registerProtocol();
     setupModules();
     registerIpc();

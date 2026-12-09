@@ -76,7 +76,13 @@ const JOB_MAD = 40;
 function platformKey() { return process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : null; }
 
 // ------------------------------- parâmetros por ferramenta -------------------------------
-function rifeModel(p) { return RIFE_MODELS.includes(p && p.model) ? p.model : 'rife-v4.6'; }
+// Modelos adicionados à mão pelo usuário (pasta dos modelos): nomes simples, sem caminho
+const SAFE_NAME = /^[\w][\w.+-]{0,80}$/;
+const ESRGAN_BUILTIN = /^(realesr-animevideov3-x[234]|realesrgan-x4plus|realesrgan-x4plus-anime)$/;
+// escala pelo nome do modelo ("4x-Foo", "foo_x2", "2x"); sem indicação = 4× (o mais comum nos modelos ESRGAN)
+function scaleFromName(name) { const m = /(?:^|[^a-z0-9])(?:x([234])|([234])x)(?![0-9])/i.exec(String(name)); return m ? +(m[1] || m[2]) : 4; }
+function customOf(p, prefix = 'custom:') { const v = p && typeof p.model === 'string' && p.model.startsWith(prefix) ? p.model.slice(prefix.length) : null; return v && SAFE_NAME.test(v) ? v : null; }
+function rifeModel(p) { const c = customOf(p); if (c && /^rife/i.test(c)) return c; return RIFE_MODELS.includes(p && p.model) ? p.model : 'rife-v4.6'; }
 function esrganModel(p) { return p.model === 'general' ? 'realesrgan-x4plus' : (p.model === 'anime-x4plus' || p.model === 'x4plus-anime') ? 'realesrgan-x4plus-anime' : 'realesr-animevideov3'; }
 function cuganParams(p) {
   const scale = [2, 3, 4].includes(+p.scale) ? +p.scale : 2;
@@ -93,6 +99,11 @@ function waifuParams(p) {
 // argumentos do modelo (sem -i/-o/-g/-t/-j); devolve também a chave do modelo para o cache do autoteste
 function modelArgs(tool, p, exeDir) {
   if (tool === 'realesrgan') {
+    const custom = customOf(p);
+    if (custom && fs.existsSync(path.join(exeDir, 'models', custom + '.param')) && fs.existsSync(path.join(exeDir, 'models', custom + '.bin'))) {
+      const scale = scaleFromName(custom);
+      return { args: ['-n', custom, '-s', String(scale), '-m', path.join(exeDir, 'models'), '-f', 'png'], key: `custom-${custom}x${scale}`, scale };
+    }
     const model = esrganModel(p); const scale = model === 'realesr-animevideov3' ? ([2, 3, 4].includes(+p.scale) ? +p.scale : 2) : 4;
     return { args: ['-n', model, '-s', String(scale), '-m', path.join(exeDir, 'models'), '-f', 'png'], key: `${model}x${scale}`, scale };
   }
@@ -105,7 +116,7 @@ function modelArgs(tool, p, exeDir) {
     return { args: ['-n', String(noise), '-s', String(scale), '-m', path.join(exeDir, 'models-cunet'), '-f', 'png'], key: `cunet-x${scale}-n${noise}`, scale };
   }
   const m = rifeModel(p);
-  return { args: ['-m', path.join(exeDir, m), '-f', '%08d.png'], key: m, scale: 1, model: m, v4: /^rife-v4/.test(m) };
+  return { args: ['-m', path.join(exeDir, m), '-f', '%08d.png'], key: m, scale: 1, model: m, v4: /^rife-v4/i.test(m) };
 }
 function cfgArgs(cfg) {
   const a = [];
@@ -124,7 +135,7 @@ function devRank(name) {
 }
 function vendorOf(name) { return /intel/i.test(name) ? 0x8086 : /nvidia|geforce|quadro|rtx|gtx/i.test(name) ? 0x10de : /amd|radeon|ati /i.test(name) ? 0x1002 : 0; }
 
-module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfmpeg }) {
+module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfmpeg, shell, scripts }) {
   const root = () => path.join(app.getPath('userData'), 'ai-tools');
   const send = (ch, p) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, p); };
   const installs = new Map(); // tool -> AbortController
@@ -228,6 +239,43 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
       installs.delete(tool); await fsp.rm(zip, { force: true }).catch(() => {});
     }
   });
+  // Pasta raiz das ferramentas/modelos: o usuário pode olhar ou acrescentar modelos à mão.
+  ipcMain.handle('ai:open-models-folder', async () => {
+    const dir = root();
+    try { await fsp.mkdir(dir, { recursive: true }); } catch (e) { return { ok: false, error: e.message, path: dir }; }
+    if (process.env.NYANGIF_NO_SHELL_OPEN) { writeLog('info', 'IA: abrir pasta dos modelos (teste): ' + dir); return { ok: true, path: dir, test: true }; }
+    const err = shell ? await shell.openPath(dir) : 'shell indisponível';
+    if (err) writeLog('warn', 'IA: não abriu a pasta dos modelos: ' + err);
+    return { ok: !err, path: dir, error: err || null };
+  });
+  // Modelos extras colocados à mão: Real-ESRGAN (par .param/.bin em models/) e RIFE (pastas rife-* com flownet.param)
+  ipcMain.handle('ai:models', async () => {
+    const out = { root: root(), tools: {} };
+    for (const tool of ['realesrgan', 'rife']) {
+      const info = await toolInfo(tool); const ent = { installed: info.installed, dir: info.installed ? path.dirname(info.exe) : installDir(tool), custom: [] };
+      if (info.installed) {
+        const base = path.dirname(info.exe);
+        try {
+          if (tool === 'realesrgan') {
+            const files = await fsp.readdir(path.join(base, 'models'));
+            for (const f of files) {
+              if (!f.endsWith('.param')) continue; const name = f.slice(0, -6);
+              if (ESRGAN_BUILTIN.test(name) || !SAFE_NAME.test(name) || !files.includes(name + '.bin')) continue;
+              ent.custom.push({ name, scale: scaleFromName(name) });
+            }
+          } else {
+            for (const d of await fsp.readdir(base, { withFileTypes: true })) {
+              if (!d.isDirectory() || RIFE_MODELS.includes(d.name) || !/^rife/i.test(d.name) || !SAFE_NAME.test(d.name)) continue;
+              if (fs.existsSync(path.join(base, d.name, 'flownet.param')) && fs.existsSync(path.join(base, d.name, 'flownet.bin'))) ent.custom.push({ name: d.name, v4: /^rife-v4/i.test(d.name) });
+            }
+          }
+        } catch {}
+        ent.custom.sort((a, b) => a.name.localeCompare(b.name));
+      }
+      out.tools[tool] = ent;
+    }
+    return out;
+  });
   ipcMain.handle('ai:cancel-install', (_e, tool) => { const c = installs.get(tool); if (c) c.abort(); return !!c; });
   ipcMain.handle('ai:uninstall', async (_e, tool) => { if (!TOOLS[tool]) return false; await fsp.rm(installDir(tool), { recursive: true, force: true }); return true; });
 
@@ -264,19 +312,22 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
   // Os binários ncnn listam as placas no stderr ao iniciar ("[0 Intel(R) UHD Graphics]  queueC=..."). Rodar com
   // uma pasta de entrada vazia lista as placas sem carregar modelo (~0,3 s).
   const devCache = new Map(); // exe -> { at, list }
+  const liveTmp = new Set(); // pastas temporárias em uso (apagadas também se o app fechar no meio)
+  const dbgTmp = process.env.NYANGIF_DEBUG_TMP ? (m) => writeLog('info', 'temp: ' + m) : () => {};
+  const rmTemp = (d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 4, retryDelay: 80 }).then(() => dbgTmp('apagada ' + d), (e) => writeLog('warn', `IA: não apagou a pasta temporária ${d}: ${e.code || e.message}`));
   async function listDevices(tool, exe) {
     const hit = devCache.get(exe); if (hit && Date.now() - hit.at < 120000) return hit.list;
-    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-'));
+    const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-')); liveTmp.add(tmp); dbgTmp(`placas ${tool} ${tmp}`);
     try {
       await fsp.mkdir(path.join(tmp, 'in')); await fsp.mkdir(path.join(tmp, 'out'));
       const args = ['-i', path.join(tmp, 'in'), '-o', path.join(tmp, 'out')].concat(tool === 'rife' ? ['-m', path.join(path.dirname(exe), 'rife-v4.6'), '-f', '%08d.png'] : ['-f', 'png']);
-      const r = await run(exe, args, { timeout: 20000 });
+      const r = await run(exe, args, { timeout: 20000 }); dbgTmp(`placas ${tool} saiu ${r.code} ${r.sig || ''} ${r.ms} ms ${tmp}`);
       const list = []; const fp = {};
       for (const m of String(r.err).matchAll(FP16_LINE)) fp[m[1]] = `${m[2]}/${m[3]}/${m[4]}`;
       for (const m of String(r.err).matchAll(DEV_LINE)) if (!list.some((d) => d.id === +m[1])) list.push({ id: +m[1], name: m[2].trim(), fp16: fp[m[1]] || null });
       devCache.set(exe, { at: Date.now(), list });
       return list;
-    } finally { fsp.rm(tmp, { recursive: true, force: true }).catch(() => {}); }
+    } finally { rmTemp(tmp).finally(() => liveTmp.delete(tmp)); } // segue na lista até sumir (o app pode fechar antes)
   }
   // versão do driver (Chromium) para invalidar o cache do autoteste quando o driver muda
   let gpuInfo = null;
@@ -324,7 +375,7 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
 
   // Autoteste: imagem conhecida (64×48) processada com a mesma ferramenta/modelo/configuração do trabalho.
   async function selfTest(tool, exe, params, cfg, holder) {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-')); liveTmp.add(dir); dbgTmp(`autoteste ${tool} ${dir}`);
     try {
       const inDir = path.join(dir, 'in'), outDir = path.join(dir, 'out');
       await fsp.mkdir(inDir); await fsp.mkdir(outDir);
@@ -352,7 +403,7 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
       return { ...c, ms: r.ms, cpu: cfg.g === -1 || (NO_VULKAN.test(r.err || '') && cfg.g !== -1) };
     } catch (e) {
       return { ok: false, reason: 'FALHOU', detail: e.message };
-    } finally { fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+    } finally { rmTemp(dir).finally(() => liveTmp.delete(dir)); }
   }
   async function ensureTested(tool, exe, params, cfg, holder, force) {
     const mkey = modelArgs(tool, params, path.dirname(exe)).key;
@@ -402,18 +453,24 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
 
   // ------------------------------- trabalhos -------------------------------
   const pad = (i) => String(i).padStart(8, '0') + '.png';
-  ipcMain.handle('ai:job-create', async (_e, { tool, count } = {}) => {
-    let exe;
+  ipcMain.handle('ai:job-create', async (_e, { tool, count, scriptId } = {}) => {
+    let exe, script = null;
     if (tool === 'mi') { exe = findFfmpeg && findFfmpeg(); if (!exe) return { ok: false, error: 'NO_FFMPEG' }; }
+    else if (tool === 'script') {
+      if (!scripts) return { ok: false, error: 'TOOL' };
+      if (!scripts.acknowledged()) return { ok: false, error: 'SCRIPT_AVISO' };
+      script = await scripts.get(scriptId); if (!script) return { ok: false, error: 'SCRIPT_FALTA' };
+      exe = null;
+    }
     else {
       if (!TOOLS[tool]) return { ok: false, error: 'TOOL' };
       const info = await toolInfo(tool); if (!info.installed) return { ok: false, error: 'NAO_INSTALADO' };
       exe = info.exe;
     }
     const id = crypto.randomBytes(6).toString('hex');
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-'));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'nyangif-ai-')); dbgTmp(`trabalho ${tool} ${dir}`);
     await fsp.mkdir(path.join(dir, 'in')); await fsp.mkdir(path.join(dir, 'out'));
-    jobs.set(id, { id, tool, dir, exe, count: +count || 0, proc: null, cancelled: false, alpha: false, rgbFrames: new Set(), n: 0 });
+    jobs.set(id, { id, tool, dir, exe, script, count: +count || 0, proc: null, cancelled: false, alpha: false, rgbFrames: new Set(), n: 0 });
     return { ok: true, jobId: id };
   });
   // Normaliza cada quadro para PNG 8 bits: RIFE/ffmpeg sempre RGB (o alfa é reaplicado no app a partir do quadro
@@ -427,6 +484,13 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
     if (alpha) j.alpha = true;
     const rgbOnly = j.tool === 'rife' || j.tool === 'mi';
     const hd = png.pngHeader(buf);
+    // scripts (contrato v1): sempre RGBA 8 bits, sem entrelaçamento
+    if (j.tool === 'script') {
+      const keep = hd.depth === 8 && !hd.interlace && hd.ct === 6;
+      await fsp.writeFile(path.join(j.dir, 'in', pad(i)), keep ? buf : png.encodePng(img, { alpha: true, level: 1 }));
+      j.n = Math.max(j.n, i + 1);
+      return true;
+    }
     const keepAsIs = hd.depth === 8 && !hd.interlace && ((rgbOnly || !alpha) ? hd.ct === 2 : hd.ct === 6);
     const outBuf = keepAsIs ? buf : png.encodePng(img, { alpha: !rgbOnly && alpha, level: 1 });
     if (!rgbOnly && !alpha) j.rgbFrames.add(i); else j.rgbFrames.delete(i);
@@ -528,6 +592,8 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
     const j = jobs.get(jobId); if (!j) return { ok: false, error: 'JOB' };
     if (!j.n) return { ok: false, error: 'SEM_QUADROS' };
     if (j.tool === 'mi') return runMinterpolate(j, params);
+    if (j.cancelled) return { ok: false, error: 'CANCELADO' };
+    if (j.tool === 'script') return scripts.run(j, params, { send, killTree });
     const T = TOOLS[j.tool];
     if (j.tool === 'rife' && !fs.existsSync(path.join(path.dirname(j.exe), rifeModel(params)))) return { ok: false, error: 'MODELO_FALTA' };
     await unifyChannels(j);
@@ -623,13 +689,15 @@ module.exports = function setupAiTools({ app, ipcMain, getWin, writeLog, findFfm
   ipcMain.handle('ai:job-cleanup', async (_e, jobId) => {
     const j = jobs.get(jobId); if (!j) return false;
     j.cancelled = true; killTree(j.proc); jobs.delete(jobId);
-    await fsp.rm(j.dir, { recursive: true, force: true }).catch(() => {}); return true;
+    liveTmp.add(j.dir); await rmTemp(j.dir); liveTmp.delete(j.dir); return true;
   });
   app.on('will-quit', () => {
     for (const j of jobs.values()) { killTree(j.proc); try { fs.rmSync(j.dir, { recursive: true, force: true }); } catch {} }
+    dbgTmp(`fechando: ${jobs.size} trabalhos, ${liveTmp.size} temporárias`);
+    for (const d of liveTmp) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
     for (const h of testHolders) killTree(h.proc);
   });
   return { TOOLS };
 };
 module.exports.TOOLS = TOOLS;
-module.exports._internal = { modelArgs, cuganParams, waifuParams, devRank, cfgKey };
+module.exports._internal = { modelArgs, cuganParams, waifuParams, devRank, cfgKey, scaleFromName, rifeModel };

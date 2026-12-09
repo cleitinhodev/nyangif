@@ -1,5 +1,5 @@
-import { $, fmtInt, plural, toast, isTyping } from './util.js';
-import { t, setLang, applyI18n, LANGS, getLang } from './i18n.js';
+import { $, fmtInt, plural, toast, isTyping, escapeHtml } from './util.js';
+import { t, setLang, applyI18n, LANGS, getLang, resolveLang } from './i18n.js';
 import { Library } from './library.js';
 import { Viewer } from './viewer.js';
 import { Compare } from './compare.js';
@@ -113,9 +113,11 @@ async function onEscape(info = {}) {
 api.onInputEscape((info) => onEscape(info || {}));
 
 function fillLangSelects() {
+  const sys = resolveLang('auto', settings.systemLangs);
+  const autoLabel = `${t('langAuto')} — ${(LANGS.find((l) => l.id === sys) || LANGS[1]).label}`;
   for (const sel of [$('#homeLang'), $('#langSel')]) {
-    sel.innerHTML = LANGS.map((l) => `<option value="${l.id}">${l.label}</option>`).join('');
-    sel.value = getLang();
+    sel.innerHTML = `<option value="auto">${escapeHtml(autoLabel)}</option>` + LANGS.map((l) => `<option value="${l.id}">${l.label}</option>`).join('');
+    sel.value = settings.lang && settings.lang !== 'auto' && LANGS.some((l) => l.id === settings.lang) ? settings.lang : 'auto';
   }
 }
 
@@ -123,6 +125,28 @@ function applyTheme(theme) {
   document.body.dataset.theme = theme === 'light' ? 'light' : 'dark';
   $('#themeSel').value = document.body.dataset.theme;
 }
+
+// ---------------- barra lateral recolhível ----------------
+function setSidebarCollapsed(collapsed, { save = true, focus = false, animate = true } = {}) {
+  const body = document.querySelector('#library .lib-body'), side = $('#sidebar'), btn = $('#sideCollapse'), edge = $('#sideExpand');
+  if (!animate) body.classList.add('no-anim');
+  body.classList.toggle('side-collapsed', collapsed);
+  side.inert = collapsed; side.setAttribute('aria-hidden', String(collapsed));
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  edge.setAttribute('aria-expanded', String(!collapsed)); edge.setAttribute('aria-hidden', String(!collapsed)); edge.tabIndex = collapsed ? 0 : -1;
+  if (focus) (collapsed ? edge : btn).focus({ preventScroll: true });
+  if (save) persist({ sidebarCollapsed: collapsed });
+  const done = () => { body.classList.remove('no-anim'); lib.reflow(); };
+  const dur = parseFloat(getComputedStyle(side).transitionDuration) || 0;
+  if (!animate || !dur || matchMedia('(prefers-reduced-motion: reduce)').matches) { requestAnimationFrame(done); return; }
+  let fired = false;
+  const onEnd = (e) => { if (e.target !== side || e.propertyName !== 'width' || fired) return; fired = true; side.removeEventListener('transitionend', onEnd); done(); };
+  side.addEventListener('transitionend', onEnd);
+  setTimeout(() => { if (!fired) { fired = true; side.removeEventListener('transitionend', onEnd); done(); } }, 450);
+}
+const sidebarCollapsed = () => document.querySelector('#library .lib-body').classList.contains('side-collapsed');
+$('#sideCollapse').addEventListener('click', () => setSidebarCollapsed(true, { focus: true }));
+$('#sideExpand').addEventListener('click', () => setSidebarCollapsed(false, { focus: true }));
 
 function persist(patch) {
   settings = { ...settings, ...patch };
@@ -375,7 +399,7 @@ $('#btnNewCol').onclick = () => {
 };
 $('#hoverOnly').addEventListener('change', () => { persist({ hoverOnly: $('#hoverOnly').checked }); lib.setHoverOnly($('#hoverOnly').checked); });
 $('#themeSel').addEventListener('change', () => { persist({ theme: $('#themeSel').value }); applyTheme($('#themeSel').value); });
-function onLang(id) { setLang(id); persist({ lang: id }); fillLangSelects(); applyView({ keepScroll: true }); renderHome(); renderSidebar(); renderColorFilter(); syncUpdateUi(); if (viewer.isOpen) { viewer.updateUi(); viewer.syncModeUi(); viewer.syncLoopUi(); viewer.syncRating(); } }
+function onLang(id) { settings.lang = id; setLang(resolveLang(id, settings.systemLangs)); persist({ lang: id }); fillLangSelects(); applyView({ keepScroll: true }); renderHome(); renderSidebar(); renderColorFilter(); syncUpdateUi(); if (viewer.isOpen) { viewer.updateUi(); viewer.syncModeUi(); viewer.syncLoopUi(); viewer.syncRating(); } }
 $('#homeLang').addEventListener('change', () => onLang($('#homeLang').value));
 $('#langSel').addEventListener('change', () => onLang($('#langSel').value));
 $('#btnAbout').onclick = showAbout;
@@ -440,6 +464,7 @@ document.addEventListener('keydown', (e) => {
   if ($('#library').classList.contains('hidden')) return;
   const typing = isTyping(e.target);
   if (!typing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); copyFiles(targetItems()); return; }
+  if (!typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed(), { focus: document.activeElement === $('#sideCollapse') || document.activeElement === $('#sideExpand') }); return; }
   if (!typing && e.key === 'Delete') { e.preventDefault(); trashItems(targetItems()); return; }
   if (!typing && !e.ctrlKey && !e.altKey && /^[0-5]$/.test(e.key)) { const it = lib.items[lib.focused]; if (it && document.activeElement && document.activeElement.classList.contains('tile')) { e.preventDefault(); setRating(it, +e.key); } return; }
   if (e.key === '/' && !/input|textarea|select/i.test(e.target.tagName)) { e.preventDefault(); $('#filter').focus(); return; }
@@ -656,9 +681,10 @@ api.onOpenFile((f) => openFileDirect(f));
   settings = await api.getSettings();
   if (settings.about) aboutLinks = { site: settings.about.site, repo: settings.about.repo, donate: settings.about.donate };
   ffmpeg = !!settings.ffmpeg;
-  setLang(settings.lang || 'pt-BR');
+  setLang(settings.langResolved || resolveLang(settings.lang, settings.systemLangs));
   fillLangSelects();
   applyTheme(settings.theme || 'dark');
+  setSidebarCollapsed(!!settings.sidebarCollapsed, { save: false, animate: false });
   $('#sort').value = settings.sort || 'name-asc';
   $('#rowSize').value = settings.rowHeight || 220; lib.rowHeight = settings.rowHeight || 220;
   $('#homeRecursive').checked = $('#libRecursive').checked = !!settings.recursive;

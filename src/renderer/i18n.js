@@ -1,5 +1,6 @@
 import { EXTRA } from './i18n-extra.js';
 import { EXTRA031 } from './i18n-031.js';
+import { EXTRA100 } from './i18n-100.js';
 // NyanGIF i18n — pt-BR default
 export const LOCALES = {
   "pt-BR": {
@@ -438,6 +439,7 @@ export const LOCALES = {
 
 for (const [id, extra] of Object.entries(EXTRA)) LOCALES[id] = { ...extra, ...LOCALES[id] };
 for (const [id, extra] of Object.entries(EXTRA031)) LOCALES[id] = { ...LOCALES[id], ...extra }; // 0.3.1: sobrescreve
+for (const [id, extra] of Object.entries(EXTRA100)) LOCALES[id] = { ...LOCALES[id], ...extra }; // 1.0.0
 
 export const LANGS = [
   { id: "pt-BR", label: "Português (Brasil)" },
@@ -445,13 +447,24 @@ export const LANGS = [
   { id: "es", label: "Español" },
   { id: "ja", label: "日本語" },
 ];
+export const FALLBACK_LANG = 'en';
+// mesmo critério do processo principal (src/main/locale.js): português -> pt-BR; sem tradução -> inglês
+export function matchLocale(tag) {
+  const b = String(tag || '').trim().replace('_', '-').toLowerCase().split('-')[0];
+  return b === 'pt' ? 'pt-BR' : b === 'en' ? 'en' : b === 'es' ? 'es' : b === 'ja' ? 'ja' : null;
+}
+export function resolveLang(pref, system) {
+  if (pref && pref !== 'auto' && LOCALES[pref]) return pref;
+  for (const tag of system || []) { const m = matchLocale(tag); if (m) return m; }
+  return FALLBACK_LANG;
+}
 
-let current = LOCALES['pt-BR'];
-let currentId = 'pt-BR';
+let current = LOCALES[FALLBACK_LANG];
+let currentId = FALLBACK_LANG;
 export function getLang() { return currentId; }
-export function t(key) { return current[key] || LOCALES['pt-BR'][key] || key; }
+export function t(key) { return current[key] ?? LOCALES[FALLBACK_LANG][key] ?? LOCALES['pt-BR'][key] ?? key; }
 export function setLang(id) {
-  currentId = LOCALES[id] ? id : 'pt-BR';
+  currentId = LOCALES[id] ? id : FALLBACK_LANG;
   current = LOCALES[currentId];
   document.documentElement.lang = currentId;
   applyI18n();
@@ -461,6 +474,7 @@ export function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach((el) => { const v = t(el.dataset.i18n); if (v) el.textContent = v; });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
 }
 export function fmtSpeed(s) {
   const n = String(s);
